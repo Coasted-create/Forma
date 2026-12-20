@@ -30,7 +30,7 @@
     "Name": "Forma Closet",
     "InternalName": "FormaCloset",
     "RepoUrl": "https://github.com/Coasted-create/FormaCloset",
-    "AssemblyVersion": "2.0.0.0",
+    "AssemblyVersion": "2.0.1.0",
     "Punchline": "Browse your wardrobe and let Codex or Claude style an outfit.",
     "Description": "Open /formacloset to browse Penumbra clothing, compose looks and try them on with Glamourer. Compare outfits, select dye palettes, configure clothing variants and save complete looks. Connect Codex or Claude for optional styling and Forma for saved shapes and camera views. You decide what to keep. Works independently of Forma and Mod Closet 2.",
     "ApplicableVersion": "any",
@@ -46,9 +46,9 @@
     "IsHide": false,
     "IsTestingExclusive": false,
     "DownloadCount": 0,
-    "LastUpdate": 1797802574,
-    "DownloadLinkInstall": "https://github.com/Coasted-create/FormaCloset/releases/download/v2.0.0/FormaCloset.zip",
-    "DownloadLinkUpdate": "https://github.com/Coasted-create/FormaCloset/releases/download/v2.0.0/FormaCloset.zip",
-    "DownloadLinkTesting": "https://github.com/Coasted-create/FormaCloset/releases/download/v2.0.0/FormaCloset.zip"
+    "LastUpdate": 1797803423,
+    "DownloadLinkInstall": "https://github.com/Coasted-create/FormaCloset/releases/download/v2.0.1/FormaCloset.zip",
+    "DownloadLinkUpdate": "https://github.com/Coasted-create/FormaCloset/releases/download/v2.0.1/FormaCloset.zip",
+    "DownloadLinkTesting": "https://github.com/Coasted-create/FormaCloset/releases/download/v2.0.1/FormaCloset.zip"
   }
 ]
