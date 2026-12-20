@@ -75,7 +75,7 @@ Starte PowerShell 7.2 oder neuer im entpackten Quellordner. Die Grundprüfung se
 ./Build.ps1 -Screens -Package
 ```
 
-Für den erweiterten Lauf sind der konkrete Customize+-Ordner, die Spielarchive und optional eigene MDL-Pfade erforderlich. Das folgende Beispiel nutzt je eine Liste mit absoluten Pfaden für die allgemeinen Geometrietests und für Gesichtsmodelle mit der Endung `_fac.mdl`. Die Gesichtsprüfung zählt identische Dateiinhalte nur einmal.
+Für den erweiterten Lauf sind der konkrete Customize+-Ordner, die Spielarchive und optional eigene MDL-Pfade erforderlich. Setze `FFXIV_GAME_DIR` auf das Spielverzeichnis, das den Ordner `sqpack` enthält. Das folgende Beispiel nutzt je eine Liste mit absoluten Pfaden für die allgemeinen Geometrietests und für Gesichtsmodelle mit der Endung `_fac.mdl`. Die Gesichtsprüfung zählt identische Dateiinhalte nur einmal.
 
 ```powershell
 $cp = Join-Path $env:APPDATA 'XIVLauncher\installedPlugins\CustomizePlus\2.2.1.3'

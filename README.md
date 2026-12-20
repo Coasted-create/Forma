@@ -1,4 +1,16 @@
-# Forma 2.3.2-dev · Privater Entwicklungsbuild
+# Forma 2.3.2 · Entwicklungsbuild
+
+## Install via Dalamud
+
+Enable **Customize+** first. In `/xlsettings` → **Experimental** → **Custom Plugin Repositories**, paste this URL, press **+**, enable the entry and save.
+
+```text
+https://raw.githubusercontent.com/Coasted-create/Forma/main/repo.json
+```
+
+Open `/xlplugins`, search for **Forma**, install it and run `/forma`. For automatic updates, right-click the installed plugin and select **Always auto-update**. Disable any development copy before installing from the repository. This feed also includes [Forma Closet](https://github.com/Coasted-create/FormaCloset), which can be installed independently.
+
+This development build targets Dalamud API 15, game version `2026.11.25.0000.0000` and Customize+ 2.2.1.3. End a preview with `/forma stop`. See [release publishing](scripts/README.md) for feed maintenance.
 
 **Forma ist ein eigenständiger Live-Editor für die eigene FFXIV-Figur.** Die Form entsteht in bearbeitbaren Ebenen. Customize+ übernimmt die Darstellung im Spiel. Du kannst dieselbe Form mit der Maus, mit Kontrollpunkten und mit Reglern bearbeiten.
 
@@ -97,7 +109,7 @@ Mit **Kamera → Gesicht einpassen** richtest du die Spielkamera auf das Gesicht
 
 Für ein Update am gleichen Ort bleibt der Dalamud-Eintrag erhalten. Beende eine laufende Vorschau mit `/forma stop`. Sichere den bisherigen Build außerhalb des überwachten Ordners und aktualisiere die Dateien im eingetragenen Verzeichnis. Bei aktivierter automatischer Aktualisierung lädt Dalamud Forma nach einer Änderung der DLL neu.
 
-## In fünf Schritten zur ersten Form
+## Manuelle Installation und erste Schritte
 
 1. Für eine Erstinstallation entpacke das ZIP `Forma-2.3.2-dev.zip` vollständig. Die Dateien `Forma.dll` und `Forma.json` müssen im selben Ordner bleiben.
 2. Registriere bei den experimentellen Einstellungen von Dalamud unter den Entwicklungspfaden einmalig den **genauen Pfad zur Forma.dll**. Aktiviere nur eine Forma-Version. Das Quellverzeichnis enthält auch Testausgaben und eignet sich nicht als Suchpfad.
