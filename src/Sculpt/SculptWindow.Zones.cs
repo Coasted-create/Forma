@@ -40,8 +40,7 @@ public sealed partial class SculptWindow
     private string? _zone;          // the area picked on the map (or the one the part you hold belongs to)
     private string? _zoneOfPart;    // the part the area was last taken from
     private string? _aimGroup;      // the area the camera keeps in the middle
-    private string? _glowPick;      // the part that lights up under the mouse
-    private List<string> _stack = new(); // the parts lying under the mouse, nearest first
+    private readonly List<string> _stack = new(); // default target, then manual alternatives
     private DateTime _lastNudge;
     private bool _hatHidden;
 
@@ -51,6 +50,19 @@ public sealed partial class SculptWindow
         ShownGroups.Clear();
         foreach (var g in list)
             ShownGroups.Add(g);
+        SaveAreas();
+    }
+
+    private void SaveAreas()
+    {
+        if (Modes.Has(Tools.Surface))
+        {
+            _surfacePick = null;
+            _stack.Clear();
+            var filter = new SurfaceFilter(Prefs);
+            _selection.RemoveWhere(n => !filter.Allows(n));
+            if (_selected != null && !_selection.Contains(_selected)) _selected = _selection.FirstOrDefault();
+        }
         _plugin.SaveConfig();
     }
 
@@ -166,7 +178,7 @@ public sealed partial class SculptWindow
             {
                 if (!ShownGroups.Remove(hot!))
                     ShownGroups.Add(hot!);
-                _plugin.SaveConfig();
+                SaveAreas();
                 _zone = hot;
             }
             else
@@ -180,6 +192,20 @@ public sealed partial class SculptWindow
                 FocusOn(hot == "head" ? "face" : hot!, bones, true);
         }
 
+        if (Modes.Has(Tools.Surface) && !Modes.Has(Tools.Points))
+        {
+            if (ImGui.SmallButton(Loc.T("Whole face") + "##surface"))
+            {
+                ShowOnly(FaceGroups.Where(g => g != "teeth"));
+                _zone = "face";
+            }
+            ImGui.SameLine();
+            if (ImGui.SmallButton(Loc.T("All areas") + "##surface"))
+            {
+                ShowOnly(FaceGroups.Concat(BodyGroups).Concat(OtherGroups));
+                _zone = null;
+            }
+        }
     }
 
     // ---- the focus camera ----
@@ -461,32 +487,27 @@ public sealed partial class SculptWindow
             draw.AddCircleFilled(at, radius * (1f - i / (float)rings), each, 28);
     }
 
-    /// <summary>
-    /// Glow mode: which part the mouse is on. Parts that lie on top of each other (the iris in the eye) form a stack; the
-    /// one that lit up stays lit while the mouse stays on the stack, and Ctrl + wheel goes to the next one in it.
-    /// </summary>
-    private (LiveBone Bone, Vector2 At)? PickGlow(List<(LiveBone Bone, Vector2 At)> shown, Vector2 mouse, float s)
+    // When the model is unavailable, keep the same map filter and cycling
+    // behaviour as the mesh path. Only an explicit wheel choice should stick.
+    private LiveBone? PickGlow(List<(LiveBone Bone, Vector2 At)> shown, Vector2 mouse, float s)
     {
-        var io = ImGui.GetIO();
-        var reach = 22f * s;
-        var near = shown.Select(x => (x.Bone, x.At, Distance: Vector2.Distance(x.At, mouse)))
-            .Where(x => x.Distance < reach).OrderBy(x => x.Distance).ToList();
+        var filter = new SurfaceFilter(Prefs);
+        var near = shown.Select(x => (x.Bone, Distance: Vector2.Distance(x.At, mouse)))
+            .Where(x => x.Distance < 22 * s && filter.Allows(x.Bone.Name)).OrderBy(x => x.Distance).ToList();
+        _stack.Clear();
         if (near.Count == 0)
         {
-            _stack.Clear();
-            _glowPick = null;
+            _surfacePick = null;
             return null;
         }
 
+        if (AnatomyGroups.IsHeadRoot(near[0].Bone.Name))
+        {
+            int feature = near.FindIndex(x => AnatomyGroups.IsFeature(x.Bone.Name));
+            if (feature > 0) (near[0], near[feature]) = (near[feature], near[0]);
+        }
         var stack = near.Where(x => x.Distance <= near[0].Distance + 10f * s).Take(8).ToList();
-        var index = stack.FindIndex(x => x.Bone.Name == _glowPick);
-        if (index < 0)
-            index = 0;
-        if (Held(EditorAction.CycleHit) && io.MouseWheel != 0 && stack.Count > 1)
-            index = ((index + (io.MouseWheel > 0 ? -1 : 1)) % stack.Count + stack.Count) % stack.Count;
-        _glowPick = stack[index].Bone.Name;
-        _stack = stack.Select(x => x.Bone.Name).ToList();
-        return (stack[index].Bone, stack[index].At);
+        foreach (var item in stack) _stack.Add(item.Bone.Name);
+        return stack[CycleTarget(mouse, s)].Bone;
     }
-
 }

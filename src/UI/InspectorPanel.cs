@@ -18,6 +18,16 @@ public sealed partial class SculptWindow
         "j_sebo_b" => Loc.T("Rib cage"),
         "j_sebo_c" => Loc.T("Upper body"),
         "j_kao" => Loc.T("Head"),
+        "j_f_uhana" or "j_f_memoto" => Loc.T("Nose bridge"),
+        "j_f_eye_l" => Loc.T("Left eye"),
+        "j_f_eye_r" => Loc.T("Right eye"),
+        "j_f_eyepuru_l" => Loc.T("Left iris"),
+        "j_f_eyepuru_r" => Loc.T("Right iris"),
+        "j_f_hoho_l" => Loc.T("Left cheek"),
+        "j_f_hoho_r" => Loc.T("Right cheek"),
+        "j_f_mmayu_l" => Loc.T("Left eyebrow"),
+        "j_f_mmayu_r" => Loc.T("Right eyebrow"),
+        _ when AnatomyGroups.IsFeature(name) => Label(name),
         "j_kubi" => Loc.T("Neck"),
         "j_te_l" or "j_te_r" => Loc.T("Hands"),
         "j_asi_a_l" or "j_asi_a_r" => Loc.T("Thighs"),
@@ -127,7 +137,11 @@ public sealed partial class SculptWindow
         else if (!Modes.Has(Tools.Sliders) && ImGui.CollapsingHeader(Loc.T("Anatomy")))
         {
             DrawMap(bones, s);
-            if (_zone != null) PickRegion(_zone, bones);
+            if (_zone == "face" && ShownGroups.Count > 1)
+            {
+                if (Config.ShowHints) Wrapped(Theme.Muted, Loc.T("Hover over a feature to see what you can move."));
+            }
+            else if (_zone != null && ShownGroups.Contains(_zone)) PickRegion(_zone, bones);
         }
         if (Modes.Has(Tools.Sliders)) SliderPanel(bones, s);
         else if (_zone != null && !brush && ImGui.CollapsingHeader(Loc.T("Area sliders")))

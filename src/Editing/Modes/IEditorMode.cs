@@ -33,6 +33,9 @@ public sealed class ModeSettings
     public EditSide SliderSide { get; set; }
     public int SliderCategory { get; set; }
     public Tools Custom { get; set; } = Tools.Surface | Tools.Smart | Tools.Gizmo | Tools.Sliders;
-    public HashSet<string> Groups { get; set; } = new(["lips", "eyes", "brows", "nose", "cheeks", "jaw", "face", "ears", "chest", "torso", "arms", "legs", "feet", "tail"]);
+    internal static readonly string[] DefaultGroups = ["lips", "eyes", "brows", "nose", "cheeks", "jaw", "face", "ears", "chest", "torso", "arms", "legs", "feet", "tail"];
+    // Populate would union a saved face-only filter with the default body groups.
+    [Newtonsoft.Json.JsonProperty(ObjectCreationHandling = Newtonsoft.Json.ObjectCreationHandling.Replace)]
+    public HashSet<string> Groups { get; set; } = new(DefaultGroups);
     public HashSet<string> Hidden { get; set; } = [];
 }

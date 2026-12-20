@@ -14,6 +14,9 @@ internal static class AnatomyGroups
             return "other";
         if (bone.Contains("haguki", StringComparison.Ordinal) || family == "Tongue")
             return "teeth";
+        // Some Dawntrail brows are filed under Eyes in the source bone table.
+        if (family is "Eyes" or "Face" && (bone.Contains("mayu", StringComparison.Ordinal) || bone.Contains("miken", StringComparison.Ordinal)))
+            return "brows";
         switch (family)
         {
             case "Lips": return "lips";
@@ -35,8 +38,6 @@ internal static class AnatomyGroups
         // the older face bones are all filed under "Face"
         if (bone.Contains("lip", StringComparison.Ordinal))
             return "lips";
-        if (bone.Contains("mayu", StringComparison.Ordinal) || bone.Contains("miken", StringComparison.Ordinal))
-            return "brows";
         if (bone.Contains("eye", StringComparison.Ordinal) || bone.Contains("mab", StringComparison.Ordinal))
             return "eyes";
         if (bone.Contains("hana", StringComparison.Ordinal) || bone.Contains("memoto", StringComparison.Ordinal))
@@ -47,6 +48,11 @@ internal static class AnatomyGroups
             return "jaw";
         return "face";
     }
+
+    internal static bool IsFeature(string name)
+        => GroupOf(name) is "lips" or "eyes" or "brows" or "nose" or "cheeks" or "jaw" or "ears";
+
+    internal static bool IsHeadRoot(string name) => name is "j_kao" or "j_f_face";
 
     internal static readonly string[][] Links =
     [

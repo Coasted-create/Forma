@@ -218,6 +218,7 @@ Check("workbench: a part's spot lies on the skin it moves", skinSpots.TryGetValu
 var carried = Forma.Bench.Carry(spotA, benchRest["a"], Standing(Quaternion.CreateFromYawPitchRoll(0.4f, 0.2f, 0), new Vector3(1, 1, 1))["a"]);
 Check("workbench: the spot goes along with its part", Near(carried, Vector3.Transform(spotA, Quaternion.CreateFromYawPitchRoll(0.4f, 0.2f, 0)) + new Vector3(1, 1, 1)));
 
+FacePickingTests.Run(Check);
 SurfaceTests.Run(Check, args);
 ContractTests.Run(Check, args);
 SafetyTests.Run(Check);

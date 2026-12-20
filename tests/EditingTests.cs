@@ -39,6 +39,17 @@ internal static class EditingTests
         saved.Migrate();
         check("mode: independent settings survive settings serialization", Enum.GetValues<EditorMode>().All(k =>
             saved.For(k).Sensitivity == 1 + .1f * (int)k) && saved.For(EditorMode.Custom).FaceSlidersOnly && saved.LastMode == config.LastMode);
+        var filtered = new Configuration();
+        filtered.For(EditorMode.Direct).Groups = FacePickingTests.FaceOnly().Groups;
+        filtered.For(EditorMode.Sculpt).Groups = ["nose"];
+        filtered.For(EditorMode.Points).Groups.Clear();
+        var restored = JsonConvert.DeserializeObject<Configuration>(JsonConvert.SerializeObject(filtered))!;
+        restored.Migrate();
+        check("mode: reloading Whole face, nose-only and empty filters does not re-enable the head",
+            restored.For(EditorMode.Direct).Groups.SetEquals(filtered.For(EditorMode.Direct).Groups) &&
+            restored.For(EditorMode.Sculpt).Groups.SetEquals(["nose"]) &&
+            restored.For(EditorMode.Points).Groups.Count == 0 &&
+            restored.For(EditorMode.Custom).Groups.SetEquals(ModeSettings.DefaultGroups));
         var key = new KeyChord(ImGuiKey.A, true, false, true);
         check("keys: exact chord, modifier-only holds and disabled binding", key.Matches(true, false, true, true) &&
             !key.Matches(true, true, true, true) && !key.Matches(false, false, true, true) && !key.Matches(true, false, true, false) &&

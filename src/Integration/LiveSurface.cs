@@ -96,6 +96,7 @@ internal sealed class LiveSurface(Plugin plugin)
                     var slots = mesh.Weights.Length / mesh.VertexCount;
                     // Attribute masks and active shape keys can hide whole ranges of
                     // vertices. Use only visible corners to locate the on-skin handles.
+                    var areas = kind == "face" ? SurfaceAreas(mesh) : null;
                     var used = new bool[mesh.VertexCount];
                     foreach (var i in mesh.Indices)
                     {
@@ -109,7 +110,19 @@ internal sealed class LiveSurface(Plugin plugin)
                             if (w < .05f || b >= mesh.BoneNames.Length) continue;
                             var name = mesh.BoneNames[b];
                             var prior = anchors.GetValueOrDefault(name);
-                            anchors[name] = (prior.Weight + w * w, prior.Point + v * (w * w));
+                            float importance = w * w;
+                            if (areas != null && AnatomyGroups.IsFeature(name))
+                            {
+                                importance *= areas[i];
+                                // A jaw also drives the inside of the mouth. Place its
+                                // handle on the front of the chin in the bind pose (+Z).
+                                if (name is "j_f_dago" or "j_ago")
+                                {
+                                    var front = Math.Clamp(v.Z * 10, .01f, 4);
+                                    importance *= front * front * front * w * w;
+                                }
+                            }
+                            anchors[name] = (prior.Weight + importance, prior.Point + v * importance);
                         }
                     }
                 }
@@ -120,6 +133,23 @@ internal sealed class LiveSurface(Plugin plugin)
         }
         return new(picker, loaded, failed, anchors.Where(x => x.Value.Weight > .5f)
             .ToDictionary(x => x.Key, x => x.Value.Point / x.Value.Weight), clock.Elapsed.TotalMilliseconds);
+    }
+    // Give each corner a third of its triangle's area in mm². A dense modded
+    // detail (teeth, eye highlights) must not pull the skin anchor off target
+    // simply because it has more vertices than the underlying skin.
+    private static float[] SurfaceAreas(DecodedMesh mesh)
+    {
+        var areas = new float[mesh.VertexCount];
+        Vector3 Point(int index) => new(mesh.Positions.AsSpan(index * 3, 3));
+        for (int i = 0; i < mesh.Indices.Length; i += 3)
+        {
+            int a = mesh.Indices[i], b = mesh.Indices[i + 1], c = mesh.Indices[i + 2];
+            var area = Vector3.Cross(Point(b) - Point(a), Point(c) - Point(a)).Length() * (1_000_000f / 6);
+            areas[a] += area;
+            areas[b] += area;
+            areas[c] += area;
+        }
+        return areas;
     }
     private static string Part(string file)
     {

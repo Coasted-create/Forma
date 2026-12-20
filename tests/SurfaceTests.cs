@@ -32,7 +32,7 @@ internal static class SurfaceTests
         check("surface: neighboring triangles highlighted without bleeding to back layer", patches.Count == 2 &&
             patches.All(p => p.A.Z == .5f && p.Intensity > 0 && p.Intensity <= 1));
         picker.Highlight(hits[0], rest, pose, smart, .04f, .3f, patches);
-        check("surface: small brush limits highlighted patch", patches.Count == 1);
+        check("surface: small brush never tints an oversized triangle", patches.Count == 0);
         pose["Front"] = pose["Front"] with { Model = new(0, 0, .2f) };
         picker.Highlight(hits[0], rest, pose, smart, 2, .2f, patches);
         check("surface: active highlight follows posed joint", patches.Count > 0 && patches.Any(p => p.A.Z > .6f || p.B.Z > .6f || p.C.Z > .6f));
@@ -54,6 +54,8 @@ internal static class SurfaceTests
         check("surface: model refresh can cancel a stale decode", didCancel);
         var game = Array.IndexOf(args, "--game");
         if (game >= 0) ProbeGame(args[game + 1], check);
+        var faceList = Array.IndexOf(args, "--face-list");
+        if (faceList >= 0) FacePickingTests.ProbeLocal(args[faceList + 1], check);
         var modelFolder = Array.IndexOf(args, "--models");
         if (modelFolder < 0) return;
         var paths = args.Skip(modelFolder + 1).TakeWhile(a => !a.StartsWith("--")).ToArray();
@@ -76,12 +78,15 @@ internal static class SurfaceTests
         for (int i = 1; i <= 18; i++)
         {
             var id = "c" + i.ToString("00") + "01";
-            var face = Enumerable.Range(1, 8).Concat(Enumerable.Range(101, 8)).Select(n => "f" + n.ToString("0000"))
-                .Select(f => $"chara/human/{id}/obj/face/{f}/model/{id}{f}_fac.mdl").FirstOrDefault(f => game.FileExists(f));
-            if (face != null)
+            foreach (var n in Enumerable.Range(1, 8).Concat(Enumerable.Range(101, 8)))
             {
-                samples.Add(face);
-                races.Add(id);
+                var f = $"f{n:D4}";
+                var path = $"chara/human/{id}/obj/face/{f}/model/{id}{f}_fac.mdl";
+                if (!game.FileExists(path)) continue;
+                if (races.Add(id)) samples.Add(path);
+                var model = new LiveModel(0, path, uint.MaxValue, 0, []);
+                var face = LiveSurface.Decode([model], p => game.GetFile(p)?.Data, CancellationToken.None);
+                FacePickingTests.Probe(id + f, face, check);
             }
             if (i is 1 or 2 or 11 or 16)
                 foreach (var type in new[] { "top", "glv", "dwn", "sho" })

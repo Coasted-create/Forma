@@ -14,9 +14,11 @@ internal static class BrushEngine
         IReadOnlyDictionary<string, Vector3> spots, ModeSettings settings, IReadOnlyList<Influence>? hit)
     {
         var result = new Dictionary<string, float>(StringComparer.Ordinal);
+        var feature = AnatomyGroups.IsFeature(primary.Name);
+        bool Skip(string name) => name == "n_root" || AnatomyGroups.IsHeadRoot(name) || feature && name is "j_kubi" or "j_sebo_c";
         foreach (var bone in pose.Values)
         {
-            if (bone.Name == "n_root" || bone.Name is "j_kao" or "j_f_face" && primary.Name != bone.Name) continue;
+            if (Skip(bone.Name)) continue;
             var at = spots.GetValueOrDefault(bone.Name, bone.Model);
             var weight = Falloff(Vector3.Distance(at, centre), settings.Radius, settings.Hardness);
             if (weight > .001f) result[bone.Name] = weight;
@@ -24,7 +26,7 @@ internal static class BrushEngine
         // Large areas can be far from their pivots. Include the joints that hold this exact triangle.
         if (hit != null)
             foreach (var w in hit)
-                if (w.Name is not ("n_root" or "j_kao" or "j_f_face") && pose.ContainsKey(w.Name))
+                if (!Skip(w.Name) && pose.ContainsKey(w.Name))
                     result[w.Name] = MathF.Max(result.GetValueOrDefault(w.Name), w.Weight);
         result[primary.Name] = 1;
         return result;

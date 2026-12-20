@@ -52,11 +52,11 @@ internal sealed class SurfacePicker
         return true;
     }
 
-    /// <summary>Returns the nearest surface of each distinct primary bone, in depth order.</summary>
+    /// <summary>Keep depth order and separate surfaces even when a hair card and a face share a head joint.</summary>
     public List<SurfaceHit> Pick(SurfaceRay ray, IReadOnlyDictionary<string, (Vector3 Position, Quaternion Rotation)> rest,
         IReadOnlyDictionary<string, LiveBone> pose)
     {
-        var hits = new Dictionary<string, SurfaceHit>(StringComparer.Ordinal);
+        var hits = new Dictionary<(int Mesh, string Primary, string? Detail), SurfaceHit>();
         Tested = Unmatched = 0;
         if (!float.IsFinite(ray.Origin.LengthSquared()) || !float.IsFinite(ray.Direction.LengthSquared()) || ray.Direction.LengthSquared() < 1e-12f)
             return [];
@@ -275,6 +275,11 @@ internal sealed class SurfacePicker
                 float d = i == index ? 0 : Vector3.Distance((a + b + c) / 3, center);
                 float fade = BrushEngine.Falloff(d, radius, hardness);
                 if (!(fade > .01f)) continue;
+                // A single large card must never tint half the face. The cursor halo
+                // remains visible even when the mesh is too coarse for a local patch.
+                float limit = 4 * radius * radius;
+                if (Vector3.DistanceSquared(a, center) > limit || Vector3.DistanceSquared(b, center) > limit ||
+                    Vector3.DistanceSquared(c, center) > limit) continue;
                 float influence = 0;
                 for (int k = i; k < i + 3; k++)
                 {
@@ -302,7 +307,7 @@ internal sealed class SurfacePicker
             }
         }
 
-        public int Intersect(SurfaceRay ray, Dictionary<string, SurfaceHit> hits, int meshIndex)
+        public int Intersect(SurfaceRay ray, Dictionary<(int Mesh, string Primary, string? Detail), SurfaceHit> hits, int meshIndex)
         {
             int tested = 0;
             foreach (var block in _blocks)
@@ -334,7 +339,12 @@ internal sealed class SurfacePicker
                     var total = weights.Values.Sum();
                     if (total < 0.01f) continue;
                     var ranked = weights.OrderByDescending(x => x.Value).Select(x => new Influence(x.Key, x.Value / total)).ToArray();
-                    var key = ranked[0].Name;
+                    var primary = ranked[0].Name;
+                    // Some mods put a rigid overlay and the weighted skin in the very same mesh.
+                    var detail = AnatomyGroups.IsHeadRoot(primary)
+                        ? ranked.FirstOrDefault(w => w.Weight >= SurfaceTargets.MinWeight && AnatomyGroups.IsFeature(w.Name)).Name
+                        : null;
+                    var key = (meshIndex, primary, detail);
                     if (hits.TryGetValue(key, out var old) && old.Distance <= d) continue;
                     var normal = Vector3.Normalize(Vector3.Cross(edge, other));
                     if (Vector3.Dot(normal, ray.Direction) > 0) normal = -normal;

@@ -1,12 +1,22 @@
-# Forma 1.0 · Privater Entwicklungsbuild
+# Forma 1.0.1 · Privater Entwicklungsbuild
 
 **Forma ist ein eigenständiger Live-Editor für die eigene FFXIV-Figur.** Die Form entsteht in bearbeitbaren Ebenen. Customize+ übernimmt die Darstellung im Spiel. Du kannst dieselbe Form mit der Maus, mit Kontrollpunkten und mit Reglern bearbeiten.
 
 Der Build wurde lokal kompiliert und offline geprüft. Die Abnahme in FFXIV steht aus. Lies vor dem ersten Start die [kurze Ingame-Prüfung](docs/IN_GAME_TEST.md).
 
+## Gesicht direkt bearbeiten
+
+Wähle **Direkt → Anatomie → Ganzes Gesicht**. Zeige nacheinander auf Nasenrücken, Wange, Auge, Braue, Oberlippe, Unterlippe und Kinn. Die Beschriftung am Mauszeiger zeigt das nächste Ziel. Die Überschrift links zeigt den zuletzt ausgewählten Bereich. Ein kurzes Ziehen und `Strg+Z` eignen sich zum Ausprobieren.
+
+- Klickst du im Gesichtsschema auf die Nase, kannst du nur deren Bereiche greifen. **Ganzes Gesicht** gibt alle Gesichtspartien wieder frei. **Alle Bereiche** schaltet die Körperauswahl wieder ein.
+- **Nachbarn** steuert die Stärke der gemeinsamen Bearbeitung. Die Erkennung der Gesichtspartien arbeitet auch bei 0 Prozent und bei ausgeschaltetem Smart Sculpting. Für Änderungen an nur einer Seite schalte **Beide Seiten zusammen** aus.
+- Mit `Strg` und Mausrad wechselst du zwischen überlappenden Zielen. Der gesamte Kopf bleibt bei **Alle Bereiche** verfügbar. Der Gesichtsfilter schützt vor einem versehentlichen Griff am Kopf.
+
+Wenn bereits eine ältere Forma-Version läuft, beende zuerst die Vorschau mit `/forma stop`. Deaktiviere die alte Forma-Version, wechsle den bisherigen Entwicklungspfad zur neuen DLL und aktiviere nur diese eine Version. Der bisherige Ausgabeordner kann für die Rückkehr zur alten Version erhalten bleiben.
+
 ## In fünf Schritten zur ersten Form
 
-1. Verwende den separaten Ordner `Forma-1.0.0-dev`. Wenn du das ZIP nutzt, entpacke es vollständig. Die Dateien `Forma.dll` und `Forma.json` müssen im selben Ordner bleiben.
+1. Verwende den separaten Ordner `Forma-1.0.1-dev`. Wenn du das ZIP nutzt, entpacke es vollständig. Die Dateien `Forma.dll` und `Forma.json` müssen im selben Ordner bleiben.
 2. Füge bei den experimentellen Einstellungen von Dalamud unter den Entwicklungspfaden den **genauen Pfad zur Forma.dll** hinzu. Aktiviere ausschließlich Forma als Entwicklungsplugin. Das Quellverzeichnis enthält auch Testausgaben und eignet sich nicht als Suchpfad. Bestehende Installationen brauchen keinen Austausch.
 3. Melde dich mit deiner Figur in der normalen Spielwelt an. Customize+ muss aktiv sein. Schließe vor einer Bearbeitung andere aktive Vorschauen und den Vorlageneditor von Customize+. Eine erkannte fremde Vorschau lässt Forma unangetastet.
 4. Öffne `/forma` und wähle **Live-Bearbeitung starten**. Stelle das Fenster neben deine Figur. Wähle **Regler**, probiere einen kleinen Wert für die Hüfte und halte `Alt` zum Vergleich. Wechsle zu **Direkt**, zeige auf den Nasenbereich und ziehe mit gedrückter `Strg`-Taste ein kleines Stück.

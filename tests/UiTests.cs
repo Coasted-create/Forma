@@ -328,6 +328,109 @@ internal static unsafe class UiTests
             config.For(EditorMode.Custom).Operation = Operation.Rotate;
             Drag(940, 680, 8, 0);
             check("input: custom combination rotates surface", p.Modes.Mode == EditorMode.Custom && e.Get("j_kosi").Turn.Length() > 1);
+            // Recreate Direct + Smart 3% + Whole face, with head-bound hair in front.
+            Click(76, 132);
+            var direct = config.For(EditorMode.Direct);
+            direct.Smart = true;
+            direct.Spread = .03f;
+            e.ResetAll();
+            Click(218, 475);
+            Frame("Picking-map");
+            Click(190, 641);
+            Frame("Picking-face");
+            check("input: Whole face button clears a stale body selection and enables individual features",
+                direct.Groups.SetEquals(FacePickingTests.FaceOnly().Groups) && Read("_selected") == null);
+            var initialProfile = e.Compose();
+            var headLayer = FacePickingTests.Layer(1.58f, .143f, "j_kao");
+            var facePicker = new SurfacePicker();
+            facePicker.Add(headLayer, "hair");
+            var points = new[] { "j_f_hana", "j_f_eye_l", "j_f_eye_r", "j_f_hoho_l", "j_f_hoho_r", "j_f_lip_l", "j_f_lip_r" };
+            foreach (var name in points)
+            {
+                var joint = e.Live[name].Model;
+                var skin = FacePickingTests.Layer(0, joint.Z, name, .22f);
+                for (int i = 0; i < skin.Positions.Length; i += 3)
+                {
+                    skin.Positions[i] = joint.X + skin.Positions[i] * .04f;
+                    skin.Positions[i + 1] = joint.Y + skin.Positions[i + 1] * .04f;
+                }
+                facePicker.Add(skin, "face");
+            }
+            Property(overlay, "Current", new LiveSurface.Result(facePicker, 2, 0, [], 1));
+            object? Read(string key) => typeof(SculptWindow).GetField(key, Private)!.GetValue(window);
+            foreach (var name in points)
+            {
+                viewport.WorldToScreen(e.Live[name].Model, out var at);
+                Hover(at.X, at.Y);
+                var stack = (List<string>)Read("_stack")!;
+                bool hover = stack.Count == 1 && stack[0] == name;
+                if (name == "j_f_eye_l") Frame("Picking-eye");
+                var state = e.Document.Snapshot();
+                Drag(at.X, at.Y, 0, -3);
+                check($"input: Direct hover and drag {name} through hair at 3% spread", hover && (string?)Read("_selected") == name &&
+                    e.Get(name).Move.Y > .002f && e.Get("j_kao").Move == Vector3.Zero && e.Get("j_f_face").Move == Vector3.Zero &&
+                    e.Layer.Hand.Properties().All(b => AnatomyGroups.GroupOf(b.Name) == AnatomyGroups.GroupOf(name)));
+                e.Undo();
+                check($"input: Undo restores the whole face after {name}", e.Document.Snapshot() == state);
+            }
+            Click(206, 570);
+            Frame("Picking-nose");
+            check("input: Anatomy nose shape activates a single surface group", direct.Groups.SetEquals(["nose"]));
+            Drag(987, 100, 0, -4);
+            check("input: nose filter leaves the cheek alone", !e.HasChanges);
+            Hover(940, 100);
+            io.AddMouseWheelEvent(0, 1);
+            Frame(); Frame();
+            check("input: wheel scales the nose without scaling the head", e.Get("j_f_hana").Size.X > 1 && e.Get("j_kao").Size == Vector3.One);
+            e.ResetAll();
+            Click(272, 641);
+            check("input: All areas restores the general surface filter", direct.Groups.Contains("torso") && direct.Groups.Contains("eyes"));
+            Hover(940, 100);
+            io.AddKeyEvent(ImGuiKey.ModCtrl, true);
+            Frame();
+            io.AddMouseWheelEvent(0, -1);
+            Frame(); Frame();
+            io.AddKeyEvent(ImGuiKey.ModCtrl, false);
+            Frame();
+            check("input: explicit Ctrl-wheel picks head without resizing", (string?)Read("_surfacePick") == "j_kao" && !e.HasChanges);
+            Hover(908, 73);
+            check("input: moving to the opposite eye clears manual head selection",
+                Read("_surfacePick") == null && ((List<string>)Read("_stack")!).FirstOrDefault() == "j_f_eye_r");
+            Property(overlay, "Current", new LiveSurface.Result(new SurfacePicker(), 0, 1, [], 1));
+            Hover(940, 80);
+            check("input: projected fallback favors a visible feature over a coincident head",
+                overlay.Fallback && ((List<string>)Read("_stack")!).FirstOrDefault() == "j_f_uhana");
+            Hover(940, 100);
+            check("input: projected fallback follows the cursor to the nose tip",
+                ((List<string>)Read("_stack")!).FirstOrDefault() == "j_f_hana");
+            var rigidPicker = new SurfacePicker();
+            rigidPicker.Add(headLayer, "hair");
+            Property(overlay, "Current", new LiveSurface.Result(rigidPicker, 1, 0, [], 1));
+            direct.Smart = false;
+            Drag(940, 100, 0, -3);
+            check("input: a rigid head still targets the nose with Smart off", e.Get("j_f_hana").Move.Y > .002f &&
+                e.Get("j_kao").Move == Vector3.Zero && e.Layer.Hand.Count == 1);
+            e.ResetAll();
+            config.Symmetry = true;
+            Drag(972, 73, 0, -3);
+            check("input: eye symmetry mirrors only the other eye", e.Get("j_f_eye_l").Move.Y > .002f &&
+                e.Get("j_f_eye_r").Move.Y > .002f && e.Layer.Hand.Count == 2);
+            config.Symmetry = false;
+            e.ResetAll();
+            Property(overlay, "Current", new LiveSurface.Result(facePicker, 2, 0, [], 1));
+            Click(420, 132);
+            config.For(EditorMode.Sculpt).Groups = ["nose"];
+            config.For(EditorMode.Sculpt).Radius = .2f;
+            Drag(940, 100, 1, 0);
+            check("input: large sculpt brush respects the nose filter", e.Get("j_f_hana").Size.X > 1 &&
+                e.Layer.Hand.Properties().All(b => AnatomyGroups.GroupOf(b.Name) == "nose"));
+            e.ResetAll();
+            Click(650, 132);
+            Drag(920, 130, 6, 0);
+            check("input: custom surface rotates a single lip, leaves the head still", e.Get("j_f_lip_r").Turn.Length() > .5f &&
+                e.Get("j_kao").Turn == Vector3.Zero);
+            check("input: facial edits preserve every original Customize+ property",
+                initialProfile.Count > 0 && initialProfile.Properties().All(b => Newtonsoft.Json.Linq.JToken.DeepEquals(b.Value, e.Compose()[b.Name])));
             Click(367, 89);
             check("UI: emergency button exits session", !e.Active && host.Ipc.Temporary == null);
             e.Stop();

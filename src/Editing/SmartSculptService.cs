@@ -14,9 +14,13 @@ internal static class SmartSculptService
         if (!smart || spread <= 0) return result;
         string region = AnatomyGroups.GroupOf(primary.Name);
         var side = Side(primary.Name);
+        var feature = AnatomyGroups.IsFeature(primary.Name);
         void Add(string name, float weight)
         {
             if (weight < .015f || name == "n_root" || !pose.ContainsKey(name) || side != 0 && Side(name) == -side) return;
+            // Shared head, jaw and cheek influences hold the skin in place. A nose
+            // gesture should only spread to the other controls of the nose.
+            if (feature && AnatomyGroups.GroupOf(name) != region) return;
             result[name] = MathF.Max(result.GetValueOrDefault(name), MathF.Min(weight, 1));
         }
         if (surface is { Count: > 0 })

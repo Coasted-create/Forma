@@ -61,36 +61,47 @@ public sealed partial class SculptWindow
             _viewport.ModelRay(cursor, _origin, _rootRotation, _rootScale) is { } ray)
         {
             var hits = _surface.Pick(ray, Sculptor);
-            var choices = new List<(string Name, SurfaceHit Hit)>();
-            foreach (var hit in hits)
-            {
-                if (!_viewport.WorldToScreen(World(hit.Position), out var projected) || Vector2.Distance(projected, mouse) > 5 * s) continue;
-                foreach (var weight in hit.Weights)
-                    if (weight.Weight >= .03f && weight.Name != "n_root" && bones.ContainsKey(weight.Name) &&
-                        !choices.Any(x => x.Name == weight.Name)) choices.Add((weight.Name, hit));
-            }
+            // Confirm the physical hits against the current viewport before ranking.
+            hits.RemoveAll(hit => !_viewport.WorldToScreen(World(hit.Position), out var projected) ||
+                !(Vector2.DistanceSquared(projected, mouse) <= 25 * s * s));
+            var forward = Sculptor.BodyToSeen(bones["j_kao"], Vector3.UnitZ);
+            var choices = SurfaceTargets.Rank(hits, ray, forward, bones, _skin, Prefs);
             if (choices.Count > 0)
             {
-                if (Vector2.Distance(mouse, _stackAt) > 5 * s) _surfacePick = null;
-                var index = _surfacePick == null ? 0 : Math.Max(0, choices.FindIndex(c => c.Name == _surfacePick));
-                if (Held(EditorAction.CycleHit) && ImGui.GetIO().MouseWheel != 0 && choices.Count > 1)
-                {
-                    index = (index + (ImGui.GetIO().MouseWheel > 0 ? -1 : 1) + choices.Count) % choices.Count;
-                    _surfacePick = choices[index].Name;
-                    _stackAt = mouse;
-                }
-                var choice = choices[index];
-                _stack = choices.Select(x => x.Name).ToList();
+                _stack.Clear();
+                foreach (var target in choices) _stack.Add(target.Name);
+                var choice = choices[CycleTarget(mouse, s)];
                 return new(bones[choice.Name], mouse, Hit: choice.Hit);
             }
-            // Off the model: never invent a hit across a gap in a fully decoded mesh.
-            if (hits.Count == 0 && _surface.Current.Failed == 0 && _surface.Current.Picker.Unmatched == 0) return null;
+            // A filtered or obscured region cannot be resurrected by point picking.
+            // Never fill a gap in a fully decoded mesh.
+            if (hits.Count > 0 || _surface.Current.Failed == 0 && _surface.Current.Picker.Unmatched == 0)
+            {
+                _stack.Clear();
+                _surfacePick = null;
+                return null;
+            }
         }
         _surface.Fallback = true;
         var shown = ProjectPoints(bones, 5 * s);
-        if (PickGlow(shown, mouse, s) is { } point) return new(point.Bone, point.At);
-        return null;
+        return PickGlow(shown, mouse, s) is { } point ? new(point, mouse) : null;
     }
+
+    private int CycleTarget(Vector2 mouse, float s)
+    {
+        if (Vector2.DistanceSquared(mouse, _stackAt) > 25 * s * s) _surfacePick = null;
+        var index = _surfacePick == null ? 0 : _stack.IndexOf(_surfacePick);
+        if (index < 0) { _surfacePick = null; index = 0; }
+        var wheel = ImGui.GetIO().MouseWheel;
+        if (wheel != 0 && _stack.Count > 1 && Held(EditorAction.CycleHit))
+        {
+            index = (index + (wheel > 0 ? -1 : 1) + _stack.Count) % _stack.Count;
+            _surfacePick = _stack[index];
+            _stackAt = mouse;
+        }
+        return index;
+    }
+
     private Target? HandleUnderMouse(Gizmo gizmo, Vector2 mouse, float s)
     {
         if (Vector2.Distance(mouse, gizmo.Centre) < 8 * s) return null;
@@ -111,10 +122,17 @@ public sealed partial class SculptWindow
     }
     private Dictionary<string, float> Weights(LiveBone primary, SurfaceHit? hit)
     {
-        if (Modes.Has(Tools.Brush))
-            return BrushEngine.Weights(primary, hit?.Position ?? _skin.GetValueOrDefault(primary.Name, primary.Model), Sculptor.Live, _skin, Prefs, hit?.Weights);
-        return SmartSculptService.Weights(primary, Sculptor.Live, hit?.Weights, Prefs.Spread,
-            Modes.Has(Tools.Smart) && Prefs.Smart, Modes.Has(Tools.Multi) && _selection.Contains(primary.Name) ? _selection : null);
+        var weights = Modes.Has(Tools.Brush)
+            ? BrushEngine.Weights(primary, hit?.Position ?? _skin.GetValueOrDefault(primary.Name, primary.Model), Sculptor.Live, _skin, Prefs, hit?.Weights)
+            : SmartSculptService.Weights(primary, Sculptor.Live, hit?.Weights, Prefs.Spread,
+                Modes.Has(Tools.Smart) && Prefs.Smart, Modes.Has(Tools.Multi) && _selection.Contains(primary.Name) ? _selection : null);
+        if (Modes.Has(Tools.Surface) && weights.Count > 1)
+        {
+            var filter = new SurfaceFilter(Prefs);
+            foreach (var name in weights.Keys)
+                if (name != primary.Name && !filter.Allows(name)) weights.Remove(name);
+        }
+        return weights;
     }
     private void ApplyMove(Dictionary<string, float> weights, Vector3 delta)
     {
@@ -273,7 +291,7 @@ public sealed partial class SculptWindow
                     {
                         GrabKind.Arrow => Loc.T("Drag along the axis. Scroll to resize."),
                         GrabKind.Ring => Loc.T("Drag to rotate around the axis."),
-                        _ when _stack.Count > 1 && current.Hit != null => Loc.F("{0} + wheel · cycle overlapping areas", Config.Bindings[EditorAction.CycleHit]),
+                        _ when _stack.Count > 1 && Modes.Has(Tools.Surface) && _stack.Contains(current.Bone.Name) => Loc.F("{0} + wheel · cycle overlapping areas", Config.Bindings[EditorAction.CycleHit]),
                         _ => _plugin.VisualToolsAllowed ? Loc.T("Right-click for options · double-click to focus") : Loc.T("Right-click for options")
                     };
                     ImGui.SetTooltip(label + "\n" + detail);
@@ -296,7 +314,7 @@ public sealed partial class SculptWindow
             if (current.Hit is { } hit && _surface.Current is { } surface)
             {
                 var brushing = Modes.Has(Tools.Brush);
-                var reach = brushing ? Prefs.Radius : IsFace(current.Bone.Name) ? .021f : .072f;
+                var reach = brushing ? Prefs.Radius : IsFace(current.Bone.Name) || current.Bone.Name == "j_kao" ? .021f : .072f;
                 surface.Picker.Highlight(hit, Sculptor.Rest, Sculptor.Live, weights, reach, brushing ? Prefs.Hardness : .2f, _highlights);
                 _projected.Clear();
                 foreach (var face in _highlights)

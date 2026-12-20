@@ -12,6 +12,7 @@ param(
     [string] $CustomizePlus,
     [string] $Sqpack,
     [string[]] $Models = @(),
+    [string] $FaceList,
     [switch] $Ui,
     [switch] $Screens,
     [switch] $Package
@@ -20,7 +21,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $project = $PSScriptRoot
 $target = Join-Path $project 'artifacts'
-$release = 'Forma-1.0.0-dev'
+$release = 'Forma-1.0.1-dev'
 
 function Get-FormaInputPath([string] $Item, [string] $Kind) {
     $location = Get-Item -LiteralPath $Item
@@ -73,6 +74,11 @@ if ($CustomizePlus) {
     $testOptions += @('--contract', $CustomizePlus)
 }
 if ($Sqpack) { $testOptions += @('--game', (Get-FormaInputPath $Sqpack directory)) }
+if ($FaceList) {
+    $sourceList = Get-Item -LiteralPath $FaceList
+    if ($sourceList.PSIsContainer) { throw 'Expected a list of face models, one local path per line.' }
+    $testOptions += @('--face-list', $sourceList.FullName)
+}
 if ($Models.Count -gt 0) {
     $testOptions += '--models'
     foreach ($path in $Models) { $testOptions += Get-FormaInputPath $path model }
@@ -89,7 +95,7 @@ try {
         Tee-Object -FilePath $buildLog
     if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
     $runner = Join-Path $project 'tests/bin/Release/net10.0-windows/Forma.Tests.dll'
-    dotnet $runner @testOptions 2>&1 | Tee-Object -FilePath $log | Where-Object { $_ -notmatch '^(PASS |POSE |MODEL )' }
+    dotnet $runner @testOptions 2>&1 | Tee-Object -FilePath $log | Where-Object { $_ -notmatch '^(PASS |POSE |MODEL |FACE )' }
     if ($LASTEXITCODE -ne 0) { throw "Tests failed. Inspect $log" }
 
     $counts = [ordered]@{
@@ -101,6 +107,11 @@ try {
         'nativeImGui' = [bool]($Ui -or $Screens)
         'gameArchiveModels' = 0
         'localModelFiles' = $Models.Count
+        'gameFaceFiles' = 0
+        'localFaceFiles' = 0
+        'facialMatches' = 0
+        'facialRays' = 0
+        'coveredFacialRays' = 0
         'staticHits' = 0
         'staticRays' = 0
         'posedMatches' = 0
@@ -110,6 +121,13 @@ try {
     $lines = Get-Content -LiteralPath $log
     foreach ($line in $lines) {
         if ($line -match '^PASS ') { $counts.checks++ }
+        if ($line -match '^FACE (\S+) (clear|covered) \| (\d+)/(\d+) \| (\d+) head-first') {
+            if ($Matches[2] -eq 'covered') { $counts.coveredFacialRays += [int]$Matches[5] }
+            elseif ($Matches[1].StartsWith('local-')) { $counts.localFaceFiles++ }
+            else { $counts.gameFaceFiles++ }
+            $counts.facialMatches += [int]$Matches[3]
+            $counts.facialRays += [int]$Matches[4]
+        }
         if ($line -match '^MODEL .* \| (\d+)/(\d+) \|') {
             $counts.gameArchiveModels++
             $counts.staticHits += [int]$Matches[1]
