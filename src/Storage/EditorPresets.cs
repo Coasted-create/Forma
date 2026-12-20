@@ -38,6 +38,7 @@ public sealed partial class Sculptor
     }
     public SculptShape? Save(string name, SculptShape? update = null)
     {
+        if (update?.Feature is { } area) return SaveFeature(name, area, update);
         if (!Active || _showOriginal || _compare != null) return null;
         var snapshot = Document.Snapshot();
         var output = Compose().ToString(Formatting.None);
@@ -55,6 +56,7 @@ public sealed partial class Sculptor
     public void Load(SculptShape shape, bool combine = false)
     {
         if (!Active) return;
+        if (shape.Feature is { } area) { MixFeature(shape, area, 1); return; }
         try
         {
             var next = DocumentOf(shape);
@@ -70,14 +72,26 @@ public sealed partial class Sculptor
             }
             FinishVariation();
             Checkpoint(combine ? "Combine shapes" : "Load shape");
+            ClearAssistantPermissions();
             if (combine)
             {
+                var groups = new Dictionary<Guid, Guid>();
+                var previous = Document.Selected;
+                Guid? visible = null;
                 foreach (var layer in next.Layers)
                 {
-                    layer.Name = ShapeCodec.CleanName(shape.Name + " / " + layer.Name);
+                    if (!IsAssistantLayer(layer))
+                        layer.Name = ShapeCodec.CleanName(shape.Name + " / " + layer.Name);
                     layer.Id = Guid.NewGuid();
+                    if (layer.VariantGroup is Guid original)
+                    {
+                        if (!groups.TryGetValue(original, out var group)) groups[original] = group = Guid.NewGuid();
+                        layer.VariantGroup = group;
+                    }
                     Document.Add(layer);
+                    if (layer.Editable) visible = layer.Id;
                 }
+                Document.Selected = visible ?? previous;
                 Document.Masks.UnionWith(next.Masks);
             }
             else
@@ -213,7 +227,7 @@ public sealed partial class Sculptor
         AddLayer(Loc.T("Blend"));
         _blendLayer = Layer;
         _blendFrom = Compose();
-        _blendTo = target == null ? _base : Compose(DocumentOf(target));
+        _blendTo = target == null ? _base : ComparisonOutput(target);
         Changed();
     }
     public void SetBlend(float t)

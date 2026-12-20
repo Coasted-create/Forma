@@ -7,10 +7,15 @@ namespace Forma;
 /// <summary>Capture model names and masks on the framework thread. Workers only see file data.</summary>
 internal sealed class LiveSurface(Plugin plugin)
 {
-    internal sealed record Result(SurfacePicker Picker, int Models, int Failed, Dictionary<string, Vector3> Anchors, double LoadMs);
+    internal sealed record Result(SurfacePicker Picker, int Models, int Failed, Dictionary<string, Vector3> Anchors, double LoadMs)
+    {
+        internal int Unfitted { get; init; }
+    }
     private Task<Result>? _pending;
     private CancellationTokenSource? _cancel;
-    private (int Slot, string Path, uint Attributes, uint Shapes)[]? _signature;
+    private (int Slot, string Path, uint Attributes, uint Shapes, ushort Wearer, ushort EquipmentRace)[]? _signature;
+    private string? _fitPath;
+    private Dalamud.Plugin.Ipc.ICallGateSubscriber<string, string>? _resolve;
     private long _nextCheck;
     public Result? Current { get; private set; }
     public bool Loading => _pending != null;
@@ -29,7 +34,7 @@ internal sealed class LiveSurface(Plugin plugin)
         Fallback = false;
         Problem = "";
     }
-    public bool Refresh(nint address, long now)
+    public bool Refresh(nint address, long now, IReadOnlyDictionary<string, LiveBone> bones)
     {
         if (_pending?.IsCompleted == true)
         {
@@ -56,32 +61,59 @@ internal sealed class LiveSurface(Plugin plugin)
             Problem = Loc.T("Waiting for the character model.");
             return false;
         }
-        var signature = models.Select(m => (m.Slot, m.Path, m.Attributes, m.Shapes)).ToArray();
-        if (_signature?.SequenceEqual(signature) == true) return false;
+        var signature = models.Select(m => (m.Slot, m.Path, m.Attributes, m.Shapes, m.Wearer, m.EquipmentRace)).ToArray();
+        var fitPath = models.Any(NeedsFit) ? ResolveFit() : EquipmentFit.GamePath;
+        if (_signature?.SequenceEqual(signature) == true && _fitPath == fitPath) return false;
         var changed = _signature != null;
         Clear();
         _nextCheck = now + 1200;
         _signature = signature;
+        _fitPath = fitPath;
+        var parents = bones.ToDictionary(pair => pair.Key, pair => pair.Value.Parent, StringComparer.Ordinal);
         _cancel = new CancellationTokenSource();
         var token = _cancel.Token;
-        _pending = Task.Run(() => Decode(models, path => plugin.Data.GetFile(path)?.Data, token), token);
+        _pending = Task.Run(() => Decode(models, path => plugin.Data.GetFile(path)?.Data, token, parents, fitPath), token);
         return changed;
     }
-    internal static Result Decode(IReadOnlyList<LiveModel> models, Func<string, byte[]?> game, CancellationToken cancel)
+    private string ResolveFit()
+    {
+        try
+        {
+            _resolve ??= plugin.PluginInterface.GetIpcSubscriber<string, string>("Penumbra.ResolvePlayerPath.V5");
+            if (_resolve.HasFunction && _resolve.InvokeFunc(EquipmentFit.GamePath) is { Length: > 0 } path)
+                return LiveModels.Clean(path);
+        }
+        catch (Exception) { _resolve = null; }
+        return EquipmentFit.GamePath;
+    }
+    private static bool NeedsFit(LiveModel model)
+        => model.Wearer != 0 && model.EquipmentRace != 0 && model.EquipmentRace != model.Wearer && !model.IsBodyProxy;
+
+    internal static Result Decode(IReadOnlyList<LiveModel> models, Func<string, byte[]?> game, CancellationToken cancel,
+        IReadOnlyDictionary<string, string?>? parents = null, string fitPath = EquipmentFit.GamePath)
     {
         var clock = Stopwatch.StartNew();
         var picker = new SurfacePicker();
         var loaded = 0;
         var failed = 0;
         int remaining = ModelSource.PerCharacter;
+        EquipmentFit? LoadFit(string path, ushort wearer)
+        {
+            try { return EquipmentFit.Read(ModelSource.ReadFit(path, game), wearer); }
+            catch (Exception e) when (e is not OperationCanceledException) { return null; }
+        }
+        cancel.ThrowIfCancellationRequested();
+        var wearer = models.FirstOrDefault(NeedsFit)?.Wearer ?? 0;
+        var fit = wearer == 0 ? null : LoadFit(fitPath, wearer);
+        if (wearer != 0 && fit == null && fitPath != EquipmentFit.GamePath) fit = LoadFit(EquipmentFit.GamePath, wearer);
         var anchors = new Dictionary<string, (float Weight, Vector3 Point)>(StringComparer.Ordinal);
         // Keep the face and body usable even if a high-poly hair or accessory exceeds the budget.
-        foreach (var model in models.OrderBy(m => Part(m.Path) switch { "face" => 0, "body" => 1, "hair" => 3, _ => 2 }))
+        foreach (var model in models.Where(m => !m.IsBodyProxy).OrderBy(m => m.Part switch { "face" => 0, "body" => 1, "hair" => 3, _ => 2 }))
         {
             cancel.ThrowIfCancellationRequested();
             try
             {
-                var kind = Part(model.Path);
+                var kind = model.Part;
                 var data = ModelSource.Read(model.Path, game, remaining);
                 if (data == null) { failed++; continue; }
                 remaining -= data.Length;
@@ -92,7 +124,8 @@ internal sealed class LiveSurface(Plugin plugin)
                     cancel.ThrowIfCancellationRequested();
                     if (kind == "face" && mesh.MaterialIndex >= 0 && mesh.MaterialIndex < file.Materials.Count &&
                         file.Materials[mesh.MaterialIndex].Contains("_etc_", StringComparison.OrdinalIgnoreCase)) continue;
-                    if (!picker.Add(mesh, kind)) continue;
+                    if (model.Wearer == wearer && NeedsFit(model)) fit?.Apply(mesh, model.EquipmentRace, parents);
+                    if (!picker.Add(mesh, kind, model.Slot)) continue;
                     var slots = mesh.Weights.Length / mesh.VertexCount;
                     // Attribute masks and active shape keys can hide whole ranges of
                     // vertices. Use only visible corners to locate the on-skin handles.
@@ -132,7 +165,10 @@ internal sealed class LiveSurface(Plugin plugin)
             catch (Exception e) when (e is not OperationCanceledException) { failed++; }
         }
         return new(picker, loaded, failed, anchors.Where(x => x.Value.Weight > .5f)
-            .ToDictionary(x => x.Key, x => x.Value.Point / x.Value.Weight), clock.Elapsed.TotalMilliseconds);
+            .ToDictionary(x => x.Key, x => x.Value.Point / x.Value.Weight), clock.Elapsed.TotalMilliseconds)
+        {
+            Unfitted = models.Count(m => NeedsFit(m) && (m.Wearer != wearer || fit?.Supports(m.EquipmentRace) != true))
+        };
     }
     // Give each corner a third of its triangle's area in mm². A dense modded
     // detail (teeth, eye highlights) must not pull the skin anchor off target
@@ -150,13 +186,6 @@ internal sealed class LiveSurface(Plugin plugin)
             areas[c] += area;
         }
         return areas;
-    }
-    private static string Part(string file)
-    {
-        var path = file.Replace('\\', '/').ToLowerInvariant();
-        if (path.Contains("/face/") || path.EndsWith("_fac.mdl", StringComparison.Ordinal)) return "face";
-        if (path.Contains("/hair/") || path.EndsWith("_hir.mdl", StringComparison.Ordinal)) return "hair";
-        return path.Contains("/equipment/") || path.Contains("/body/") || path.Contains("/tail/") ? "body" : "extra";
     }
     public List<SurfaceHit> Pick(SurfaceRay ray, Sculptor editor)
     {

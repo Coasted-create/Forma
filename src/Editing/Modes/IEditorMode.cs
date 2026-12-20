@@ -5,7 +5,8 @@ public enum EditorMode { Direct, Points, Precision, Sculpt, Sliders, Custom }
 public enum EditSide { Both, Left, Right }
 public enum Operation { Move, Scale, Rotate }
 public enum AxisSpace { Local, Body, World }
-public enum BrushTool { Pull, Inflate, Shrink, Smooth, Mask, Unmask }
+public enum BrushTool { Pull, Inflate, Shrink, Smooth, Mask, Unmask, Pinch, Relax, Spread }
+public enum BrushReach { Connected, Feature, Radius }
 
 internal interface IEditorMode
 {
@@ -22,6 +23,7 @@ public sealed class ModeSettings
     public AxisSpace Space { get; set; } = AxisSpace.Body;
     public int LockedAxes { get; set; }
     public BrushTool Brush { get; set; }
+    public BrushReach Reach { get; set; } = BrushReach.Radius;
     public float Radius { get; set; } = .04f;
     public float Strength { get; set; } = .65f;
     public float Hardness { get; set; } = .35f;

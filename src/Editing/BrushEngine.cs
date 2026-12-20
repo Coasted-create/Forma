@@ -29,10 +29,39 @@ internal static class BrushEngine
                 if (!Skip(w.Name) && pose.ContainsKey(w.Name))
                     result[w.Name] = MathF.Max(result.GetValueOrDefault(w.Name), w.Weight);
         result[primary.Name] = 1;
+        if (settings.Reach == BrushReach.Radius) return result;
+        var region = HighlightRegion.For(primary.Name);
+        var group = AnatomyGroups.GroupOf(primary.Name);
+        var side = Sculptor.SideOfName(primary.Name);
+        foreach (var name in result.Keys.ToArray())
+        {
+            if (name == primary.Name) continue;
+            var otherSide = Sculptor.SideOfName(name);
+            var other = HighlightRegion.For(name);
+            var family = AnatomyGroups.GroupOf(name);
+            if (side != EditSide.Both && otherSide != EditSide.Both && side != otherSide)
+            {
+                result.Remove(name);
+                continue;
+            }
+            if (region.IsAnatomical)
+            {
+                // In contact poses, upper and lower lids can be closer than two points on one lid.
+                if (region.Kind != other.Kind) result.Remove(name);
+                continue;
+            }
+            if (family == group && family != "other") continue;
+            if (settings.Reach == BrushReach.Connected && !other.IsAnatomical &&
+                (primary.Parent == name || pose[name].Parent == primary.Name ||
+                 AnatomyGroups.Links.Any(chain => chain.Contains(name) && chain.Contains(primary.Name))))
+                result[name] *= .55f;
+            else result.Remove(name);
+        }
         return result;
     }
 
-    internal static void Stroke(Sculptor editor, ModeSettings settings, IReadOnlyDictionary<string, float> weights, Vector3 motion, float seconds)
+    internal static void Stroke(Sculptor editor, ModeSettings settings, IReadOnlyDictionary<string, float> weights, Vector3 motion, float seconds,
+        Vector3? centre = null, Vector3? normal = null, IReadOnlyDictionary<string, Vector3>? skin = null)
     {
         var points = SmartSculptService.Unique(weights, editor.Live, editor.Mirrors).ToList();
         if (settings.Brush is BrushTool.Mask or BrushTool.Unmask)
@@ -50,6 +79,23 @@ internal static class BrushEngine
             if (!editor.CanChange(bone.Name)) continue;
             switch (settings.Brush)
             {
+                case BrushTool.Pinch:
+                case BrushTool.Spread:
+                    if (centre is not { } target) continue;
+                    var offset = target - (skin?.GetValueOrDefault(bone.Name, bone.Model) ?? bone.Model);
+                    if (normal is { } n && n.LengthSquared() > .00001f)
+                        offset -= n * (Vector3.Dot(offset, n) / n.LengthSquared());
+                    var distance = offset.Length();
+                    if (distance < .00001f || !float.IsFinite(distance)) continue;
+                    var travel = Math.Min(distance, settings.Radius * .45f) * (1 - MathF.Exp(-speed * weight * 1.6f));
+                    editor.MoveModel(bone, offset * (settings.Brush == BrushTool.Pinch ? travel : -travel) / distance);
+                    break;
+                case BrushTool.Relax:
+                    var local = editor.Get(bone.Name);
+                    var keep = MathF.Exp(-speed * weight * 4);
+                    editor.SetMirrored(bone, local.Move * keep, SculptMath.ToEuler(Quaternion.Slerp(Quaternion.Identity,
+                        SculptMath.ToQuaternion(local.Turn), keep)), Vector3.Lerp(Vector3.One, local.Size, keep));
+                    break;
                 case BrushTool.Pull:
                     editor.MoveModel(bone, motion * settings.Strength * weight);
                     break;
@@ -62,18 +108,21 @@ internal static class BrushEngine
                     var value = previous![bone.Name];
                     var position = Vector3.Zero;
                     var logs = Vector3.Zero;
-                    var rotation = Vector3.Zero;
+                    var rotation = Quaternion.Identity;
                     var total = 0f;
                     foreach (var (other, w) in points)
                     {
                         if (other.Name == bone.Name || !editor.CanChange(other.Name)) continue;
-                        var d = Vector3.Distance(bone.Model, other.Model);
+                        var d = skin != null && skin.TryGetValue(bone.Name, out var a) && skin.TryGetValue(other.Name, out var b)
+                            ? Vector3.Distance(a, b) : Vector3.Distance(bone.Model, other.Model);
                         var influence = w * Falloff(d, settings.Radius, settings.Hardness);
                         if (influence <= 0) continue;
                         var neighbor = previous[other.Name];
                         position += Vector3.Transform(neighbor.Move, other.ModelRotation) * influence;
                         logs += new Vector3(MathF.Log(neighbor.Size.X), MathF.Log(neighbor.Size.Y), MathF.Log(neighbor.Size.Z)) * influence;
-                        rotation += neighbor.Turn * influence;
+                        var globalTurn = other.ModelRotation * SculptMath.ToQuaternion(neighbor.Turn) * Quaternion.Inverse(other.ModelRotation);
+                        var localTurn = Quaternion.Inverse(bone.ModelRotation) * globalTurn * bone.ModelRotation;
+                        rotation = Quaternion.Slerp(rotation, localTurn, influence / (total + influence));
                         total += influence;
                     }
                     // At isolated joints, ease the local change back toward neutral.
@@ -81,7 +130,7 @@ internal static class BrushEngine
                     var den = MathF.Max(.00001f, total);
                     var mean = new Vector3(MathF.Exp(logs.X / den), MathF.Exp(logs.Y / den), MathF.Exp(logs.Z / den));
                     editor.SetMirrored(bone, Vector3.Lerp(value.Move, SculptMath.ToLocal(bone.ModelRotation, position / den), amount),
-                        Vector3.Lerp(value.Turn, rotation / den, amount), Vector3.Lerp(value.Size, mean, amount));
+                        SculptMath.ToEuler(Quaternion.Slerp(SculptMath.ToQuaternion(value.Turn), rotation, amount)), Vector3.Lerp(value.Size, mean, amount));
                     break;
             }
         }

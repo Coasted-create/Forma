@@ -73,6 +73,8 @@ public sealed partial class SculptWindow
             if (brush)
             {
                 Choice("brush", Prefs.Brush, v => Prefs.Brush = v);
+                Choice("reach", Prefs.Reach, v => Prefs.Reach = v);
+                if (Config.ShowHints) Wrapped(Theme.Faint, Loc.T("Connected follows nearby joints. Feature keeps lips and lids separate. Radius crosses boundaries."));
                 Number(Loc.T("Radius"), Prefs.Radius * 1000, 2, 400, "%.0f mm", v => Prefs.Radius = v / 1000);
                 Number(Loc.T("Strength"), Prefs.Strength * 100, 1, 100, "%.0f %%", v => Prefs.Strength = v / 100);
                 Number(Loc.T("Hardness"), Prefs.Hardness * 100, 0, 100, "%.0f %%", v => Prefs.Hardness = v / 100);
@@ -98,11 +100,16 @@ public sealed partial class SculptWindow
         }
         if (Modes.Has(Tools.Surface) && (_surface.Problem.Length > 0 || !Sculptor.ByRestPose))
             Wrapped(Theme.Warn, !Sculptor.ByRestPose ? Loc.T("Rest pose mismatch. Using anatomical points.") : _surface.Problem);
+        if (_isolated != null)
+        {
+            Wrapped(Theme.Accent, Loc.T("Isolated surface") + " · " + (FeatureLabel.For(_isolated) ?? RegionTitle(_isolated)));
+            if (ImGui.SmallButton(Loc.T("Release isolation"))) _isolated = _surfacePick = null;
+        }
         if (_selected != null && bones.TryGetValue(_selected, out var selected))
         {
             Icons.Section(RegionTitle(_selected) + (_selection.Count > 1 ? "  ·  " + _selection.Count : ""));
             if (Modes.Has(Tools.Expert)) Wrapped(Theme.Muted, Label(_selected) + "   ·   " + _selected);
-            ImGui.BeginDisabled(!_plugin.VisualToolsAllowed);
+            ImGui.BeginDisabled(!_plugin.CameraAllowed);
             if (ImGui.SmallButton(Loc.T("Focus area") + "##current")) FocusOn(GroupOf(_selected), bones, true);
             ImGui.EndDisabled();
             ImGui.SameLine();
@@ -113,7 +120,7 @@ public sealed partial class SculptWindow
                 foreach (var name in ActiveNames()) Sculptor.SetLocked(name, on);
             }
             ImGui.SameLine();
-            if (ImGui.SmallButton(Loc.T("Clear selection"))) { _selection.Clear(); _selected = null; }
+            if (ImGui.SmallButton(Loc.T("Clear selection"))) { _selection.Clear(); _selected = _isolated = null; }
             if (_selected != null)
             {
                 ImGui.BeginDisabled(!Sculptor.CanChange(selected.Name));
@@ -125,6 +132,13 @@ public sealed partial class SculptWindow
                     foreach (var name in ActiveNames()) Sculptor.ResetBone(name);
                 }
                 ImGui.EndDisabled();
+                if (_isolated == null && Modes.Has(Tools.Surface) && Modes.Mode is EditorMode.Direct or EditorMode.Sculpt)
+                {
+                    if (ImGui.GetItemRectSize().X + ImGui.CalcTextSize(Loc.T("Isolate surface")).X + 40 * s < ImGui.GetContentRegionAvail().X)
+                        ImGui.SameLine();
+                    if (ImGui.SmallButton(Loc.T("Isolate surface"))) { _isolated = selected.Name; _surfacePick = null; }
+                    Tip(Loc.T("Restrict surface picks and brush neighbors to this feature. Mirroring still applies."));
+                }
                 if (Sculptor.AtLimit(_selected)) Wrapped(Theme.Warn, Loc.T("Natural limit reached."));
             }
         }
@@ -146,6 +160,9 @@ public sealed partial class SculptWindow
         if (Modes.Has(Tools.Sliders)) SliderPanel(bones, s);
         else if (_zone != null && !brush && ImGui.CollapsingHeader(Loc.T("Area sliders")))
             SliderRows(bones, Sculptor.Sliders.Where(x => Sculptor.ZoneOf(x.Key) == _zone), s);
+        if (Modes.Mode == EditorMode.Direct && _selected is { } featureName && AnatomyGroups.IsFeature(featureName) &&
+            bones.TryGetValue(featureName, out var feature) && new SurfaceFilter(Prefs).Allows(featureName))
+            FaceAdjustment(feature, bones, s);
         if (brush || Sculptor.Locked.Count > 0)
         {
             Icons.Section(Loc.F("{0} masks", Sculptor.Locked.Count));
@@ -169,7 +186,36 @@ public sealed partial class SculptWindow
             CommonSettings();
             SymmetryPanel();
         }
-        if (Config.AlwaysShowCamera && _plugin.VisualToolsAllowed) DrawCameraControls(bones, s);
+        if (Config.AlwaysShowCamera && _plugin.CameraAllowed) DrawCameraControls(bones, s);
+    }
+
+    private void FaceAdjustment(LiveBone feature, Dictionary<string, LiveBone> bones, float s)
+    {
+        if (!ImGui.CollapsingHeader(Loc.T("Fine adjustment") + "##direct", ImGuiTreeNodeFlags.DefaultOpen)) return;
+        // A small feature can be hard to hit on the model, particularly on a
+        // closed eyelid or a lip seam. Offer the available, visible controls here.
+        ImGui.SetNextItemWidth(-1);
+        if (ImGui.BeginCombo("##faceDetail", RegionTitle(feature.Name)))
+        {
+            var group = GroupOf(feature.Name);
+            var filter = new SurfaceFilter(Prefs);
+            foreach (var name in bones.Keys.Where(n => GroupOf(n) == group && filter.Allows(n)).OrderBy(RegionTitle))
+                if (ImGui.Selectable(RegionTitle(name) + "##detail" + name, name == feature.Name))
+                {
+                    Select(name, false);
+                    feature = bones[name];
+                }
+            ImGui.EndCombo();
+        }
+        ImGui.BeginDisabled(!Sculptor.CanChange(feature.Name));
+        DrawNudge(feature, bones, s);
+        var width = (ImGui.GetContentRegionAvail().X - 4 * s) / 2;
+        if (Theme.Button(Loc.T("Toward camera"), new Vector2(width, ImGui.GetFrameHeight())))
+            NudgeSelection(feature, Vector2.Zero, -1);
+        ImGui.SameLine(0, 4 * s);
+        if (Theme.Button(Loc.T("Away from camera"), new Vector2(width, ImGui.GetFrameHeight())))
+            NudgeSelection(feature, Vector2.Zero, 1);
+        ImGui.EndDisabled();
     }
 
     private IEnumerable<string> ActiveNames() => Modes.Has(Tools.Multi) ? _selection : _selected == null ? [] : [_selected];

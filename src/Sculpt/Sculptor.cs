@@ -110,6 +110,7 @@ public sealed partial class Sculptor : IDisposable
         if (Document.Layers.Count >= LayerDocument.Limit) return false;
         FinishVariation();
         var layer = duplicate ? LayerDocument.Parse(Document.Snapshot()).Current : new EditLayer();
+        layer.VariantGroup = null;
         layer.Id = Guid.NewGuid();
         layer.Name = ShapeCodec.CleanName(name);
         layer.Locked = false;

@@ -135,6 +135,7 @@ public sealed partial class SculptWindow : Window
         _message = "";
         _context = null;
         _surfacePick = null;
+        _isolated = null;
         _evolvePlay = false;
         _shapeName = "";
         _rename = "";
@@ -143,6 +144,9 @@ public sealed partial class SculptWindow : Window
         _tags = "";
         _galleryFilter = "";
         _gallerySelection = null;
+        _changeCache = null;
+        _compareVersion = null;
+        _saveArea = "";
         _blendTarget = -1;
         _blend = 0;
         _templates = null;
@@ -158,6 +162,9 @@ public sealed partial class SculptWindow : Window
         _aimGroup = null;
         SetHatHidden(false);
         CloseWorkbench();
+        CloseBodyStudio();
+        ClearReview();
+        ClearReference();
         _bench?.Clear();
         _skin.Clear();
         _plugin.Camera.End();

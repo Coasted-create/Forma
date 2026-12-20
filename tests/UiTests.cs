@@ -33,18 +33,25 @@ internal static unsafe class UiTests
         public bool Hidden { get; set; }
         public bool TextInput { get; set; }
         public bool OverGameUi { get; set; }
+        public float Zoom { get; set; } = 1;
+        public bool LimitToPatch { get; set; }
+        private static readonly Vector2 Nose = new(940, 100);
         public bool WorldToScreen(Vector3 p, out Vector2 point)
         {
             point = new(940 + p.X * 1000, 680 - (p.Y - 1) * 1000);
-            return true;
+            point = Nose + (point - Nose) * Zoom;
+            return !LimitToPatch || point.X >= 952;
         }
         public bool WorldToScreen(Vector3 p, out Vector2 point, out bool inBounds)
         {
-            inBounds = true;
-            return WorldToScreen(p, out point);
+            inBounds = WorldToScreen(p, out point);
+            return true;
         }
         public SurfaceRay? ModelRay(Vector2 mouse, Vector3 position, Quaternion rotation, Vector3 scale)
-            => new(new((mouse.X - 940) / 1000, 1 + (680 - mouse.Y) / 1000, 3), -Vector3.UnitZ);
+        {
+            mouse = Nose + (mouse - Nose) / Zoom;
+            return new(new((mouse.X - 940) / 1000, 1 + (680 - mouse.Y) / 1000, 3), -Vector3.UnitZ);
+        }
     }
 
     internal static void Run(Action<string, bool> check, string root, string[] args)
@@ -105,17 +112,30 @@ internal static unsafe class UiTests
             Property(p, "Log", log);
             Property(p, "Pictures", new ShapePictures(p));
             Property(p, "Camera", new FocusCamera(log, _ => 0));
+            var cammyCommands = new CammyBridgeTests.Commands();
+            cammyCommands.Entries.Add("/cammy", new Dalamud.Game.Command.CommandInfo((_, _) => { }));
+            var cammy = new CammyBridge(cammyCommands, () => typeof(Cammy.FreeCam).Assembly);
+            cammy.Refresh(true);
+            Property(p, "Cammy", cammy);
             Property(p, "Speed", new AnimationSpeed(DispatchProxy.Create<IGameInteropProvider, FakeService>(), log, false));
             Property(p, "Keys", DispatchProxy.Create<IKeyState, FakeService>());
             var viewport = new TestViewport();
             var interactive = false;
             var window = new SculptWindow(p, viewport);
+            var launchCalls = new List<(AssistantApp App, AssistantAction Action)>();
+            window.LaunchAssistant = (app, action, _, _) =>
+            {
+                launchCalls.Add((app, action));
+                return new(@"C:\Forma\Test", AssistantOutcome.Terminal);
+            };
+            var found = new AssistantTools(@"C:\Program Files\PowerShell\7\pwsh.exe", @"C:\Tools\codex.cmd", @"C:\Tools\claude.exe", true);
             Property(p, "Window", window);
             var nav = typeof(SculptWindow).GetField("_panel", Private)!;
             int capture = Array.IndexOf(args, "--screens");
             string? shots = capture < 0 ? null : Path.GetFullPath(args[capture + 1]);
             if (shots != null) Directory.CreateDirectory(shots);
             int width = 550, height = 780;
+            ImDrawListPtr background = default;
             int Frame(string? file = null)
             {
                 io.DisplaySize = new(interactive ? 1260 : width + 16, height + 16);
@@ -129,6 +149,7 @@ internal static unsafe class UiTests
                 else window.Draw();
                 ImGui.End();
                 window.PostDraw();
+                background = ImGui.GetBackgroundDrawList();
                 ImGui.Render();
                 var draw = ImGui.GetDrawData().Handle;
                 if (shots != null && file != null)
@@ -175,8 +196,35 @@ internal static unsafe class UiTests
                         ok &= Frame(language + "-" + width + "-" + panel) > 400;
                     }
                     check($"UI: {language} {wide}x{tall}, six modes and seven panels", ok);
+                    var setup = typeof(SculptWindow).GetField("_assistantOpen", Private)!;
+                    typeof(SculptWindow).GetField("_assistantScan", Private)!.SetValue(window,
+                        Task.FromResult(found));
+                    setup.SetValue(window, true);
+                    foreach (var app in Enum.GetValues<AssistantApp>())
+                    {
+                        config.PreferredAssistant = app;
+                        for (var index = 1; index <= 3; index++)
+                        {
+                            var outcome = index == 3 ? AssistantOutcome.Prepared : app switch
+                            {
+                                AssistantApp.Codex => AssistantOutcome.Chat,
+                                AssistantApp.ClaudeCode => AssistantOutcome.Terminal,
+                                _ => AssistantOutcome.Desktop
+                            };
+                            typeof(SculptWindow).GetField("_assistantLaunch", Private)!.SetValue(window, index == 1 ? null :
+                                Task.FromResult(new AssistantLaunch($@"C:\Users\Player\AppData\Local\Forma\Assistant\{app}-2.3.2",
+                                    outcome, app == AssistantApp.ClaudeDesktop ? DesktopInstall.Installed : null)));
+                            Frame();
+                            ok &= Frame($"{language}-{width}-Assistant-{app}-{index}") > 400;
+                        }
+                    }
+                    setup.SetValue(window, false);
+                    config.PreferredAssistant = AssistantApp.Codex;
+                    typeof(SculptWindow).GetField("_assistantLaunch", Private)!.SetValue(window, null);
+                    check($"UI: {language} {wide}x{tall}, all assistant setups keep session access off", ok && !e.ChatEnabled);
                 }
             }
+            check("UI: Cammy ready without automatic toggles", cammy.CanToggle && cammyCommands.Calls.Count == 0);
             check("UI: rendering is non-destructive", before == e.Document.Snapshot() && host.Ipc.Sent.Count == 0);
             nav.SetValue(window, Enum.ToObject(nav.FieldType, 0));
             width = 720; height = 850;
@@ -201,6 +249,23 @@ internal static unsafe class UiTests
                 Click(64, 186 + 42 * (int)panel);
                 check($"UI: click panel {panel}", panel.Equals(nav.GetValue(window)));
             }
+            // Real navigation and click events, with a simulated launcher. Never start a real app from a test.
+            var wizard = typeof(SculptWindow).GetField("_assistantOpen", Private)!;
+            Click(305, 222);
+            check("UI: settings opens assistant setup", (bool)wizard.GetValue(window)!);
+            Frame();
+            Click(395, 223);
+            check("UI: select Claude Code directly", config.PreferredAssistant == AssistantApp.ClaudeCode && !e.ChatEnabled);
+            Click(405, 91);
+            check("UI: AI shortcut returns to editor", !(bool)wizard.GetValue(window)!);
+            Click(405, 91);
+            check("UI: AI shortcut opens assistant directly without changing the character", (bool)wizard.GetValue(window)! &&
+                !e.ChatEnabled && before == e.Document.Snapshot() && host.Ipc.Sent.Count == 0 && launchCalls.Count == 0);
+            Frame();
+            Click(380, 467);
+            var request = (Task<AssistantLaunch>?)typeof(SculptWindow).GetField("_assistantLaunch", Private)!.GetValue(window);
+            check("UI: one action starts chosen app without implicit access", request?.Wait(2000) == true &&
+                launchCalls.SequenceEqual([(AssistantApp.ClaudeCode, AssistantAction.Open)]) && !e.ChatEnabled);
             Click(534, 132);
             Frame();
             Click(480, 523);
@@ -364,7 +429,38 @@ internal static unsafe class UiTests
                 Hover(at.X, at.Y);
                 var stack = (List<string>)Read("_stack")!;
                 bool hover = stack.Count == 1 && stack[0] == name;
-                if (name == "j_f_eye_l") Frame("Picking-eye");
+                if (name == "j_f_eye_l")
+                {
+                    Frame("Picking-eye");
+                    var stops = new HashSet<uint>();
+                    float farthest = 0;
+                    var vertices = background.Handle->VtxBuffer;
+                    for (int i = 0; i < vertices.Size; i++)
+                    {
+                        stops.Add(vertices.Data[i].Col >> 24);
+                        farthest = Math.Max(farthest, Vector2.Distance(vertices.Data[i].Pos, at));
+                    }
+                    // This fixture is a uniformly weighted square. Its interior
+                    // should remain filled, with intermediate alpha only along
+                    // the edge, never a radial gradient from the pointer.
+                    var contour = ((RegionMask)Read("_regionMask")!);
+                    var eyeMask = contour.Pixels.ToArray();
+                    var corner = contour.Corner;
+                    var step = contour.Step;
+                    int mid = contour.Height / 2 * contour.Width + contour.Width / 2;
+                    check("UI: through rigid hair, the eye has a filled centre and smooth bounded edge",
+                        stops.Count >= 5 && stops.Contains(0) && stops.Max() is >= 65 and <= 92 && farthest < 12 &&
+                        eyeMask.Length > 0 && eyeMask[mid] > .7f && Math.Abs(eyeMask[mid] - eyeMask[mid + 4]) < .001f);
+                    Hover(at.X + 4, at.Y - 3);
+                    check("UI: moving across an eye leaves every corner and opacity unchanged",
+                        contour.Corner == corner && contour.Step == step && contour.Pixels.SequenceEqual(eyeMask));
+                    Hover(at.X, at.Y);
+                    config.HighlightOpacity = 0;
+                    Frame();
+                    check("UI: opacity zero hides the tint and leaves the target active",
+                        background.Handle->VtxBuffer.Size == 0 && stack.Count == 1 && stack[0] == name);
+                    config.HighlightOpacity = .36f;
+                }
                 var state = e.Document.Snapshot();
                 Drag(at.X, at.Y, 0, -3);
                 check($"input: Direct hover and drag {name} through hair at 3% spread", hover && (string?)Read("_selected") == name &&
@@ -373,6 +469,20 @@ internal static unsafe class UiTests
                 e.Undo();
                 check($"input: Undo restores the whole face after {name}", e.Document.Snapshot() == state);
             }
+            viewport.Zoom = 5;
+            io.AddKeyEvent(ImGuiKey.ModShift, true);
+            Drag(940, 100, 0, -5);
+            io.AddKeyEvent(ImGuiKey.ModShift, false);
+            Frame();
+            check("input: close-up depth drag tracks the projected millimetre", Math.Abs(Math.Abs(e.Get("j_f_hana").Move.Z) - .001f) < .00001f);
+            e.Undo();
+            viewport.LimitToPatch = true;
+            Drag(958, 100, 0, -5);
+            check("input: zoomed skin remains draggable with its pivot outside the viewport",
+                Math.Abs(e.Get("j_f_hana").Move.Y - .001f) < .00001f);
+            e.Undo();
+            viewport.LimitToPatch = false;
+            viewport.Zoom = 1;
             Click(206, 570);
             Frame("Picking-nose");
             check("input: Anatomy nose shape activates a single surface group", direct.Groups.SetEquals(["nose"]));
@@ -417,6 +527,7 @@ internal static unsafe class UiTests
                 e.Get("j_f_eye_r").Move.Y > .002f && e.Layer.Hand.Count == 2);
             config.Symmetry = false;
             e.ResetAll();
+            DirectSculptTests.CheckNudges(check, window, e);
             Property(overlay, "Current", new LiveSurface.Result(facePicker, 2, 0, [], 1));
             Click(420, 132);
             config.For(EditorMode.Sculpt).Groups = ["nose"];
@@ -431,6 +542,12 @@ internal static unsafe class UiTests
                 e.Get("j_kao").Turn == Vector3.Zero);
             check("input: facial edits preserve every original Customize+ property",
                 initialProfile.Count > 0 && initialProfile.Properties().All(b => Newtonsoft.Json.Linq.JToken.DeepEquals(b.Value, e.Compose()[b.Name])));
+            CameraTests.CheckStudioUi(check, p, window, atlases, w, h, shots);
+            BodyStudioTests.CheckUi(check, p, window, overlay, picker);
+            ReferencePanelTests.Run(check, p, window, root, name =>
+            {
+                if (shots != null) UiRenderer.Save(ImGui.GetDrawData().Handle, atlases, w, h, Path.Combine(shots, name + ".png"));
+            });
             Click(367, 89);
             check("UI: emergency button exits session", !e.Active && host.Ipc.Temporary == null);
             e.Stop();

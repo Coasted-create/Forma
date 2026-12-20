@@ -16,7 +16,34 @@ public sealed record LiveMaterial(string Path, string[] Textures);
 /// (attributes: e.g. gloves hide the bare hands, a dress hides the arm skin) and which shape keys are on (e.g. a body
 /// shape for a top), and the materials it really uses.
 /// </summary>
-public sealed record LiveModel(int Slot, string Path, uint Attributes, uint Shapes, LiveMaterial?[] Materials);
+public sealed record LiveModel(int Slot, string Path, uint Attributes, uint Shapes, LiveMaterial?[] Materials)
+{
+    // The local replacement may have an arbitrary name. The original slot path
+    // determines which skeleton the game's shared equipment was authored for.
+    internal ushort Wearer { get; init; }
+    internal ushort EquipmentRace { get; init; }
+
+    // Human slot 15 is a second, low-detail whole body, including a smooth head.
+    // It isn't the visible skin. Slots 13 and 14 contain the actual joint seams.
+    internal bool IsBodyProxy => (Wearer != 0 && Slot == 15) ||
+        (Path.EndsWith("b0003_top.mdl", StringComparison.OrdinalIgnoreCase) &&
+         Path.Replace('\\', '/').Contains("/obj/body/b0003/model/", StringComparison.OrdinalIgnoreCase));
+
+    internal string Part
+    {
+        get
+        {
+            if (Wearer != 0) return Slot switch
+            {
+                10 => "hair", 11 => "face", <= 4 or 12 or 13 or 14 => "body", _ => "extra"
+            };
+            var path = Path.Replace('\\', '/').ToLowerInvariant();
+            if (path.Contains("/face/") || path.EndsWith("_fac.mdl", StringComparison.Ordinal)) return "face";
+            if (path.Contains("/hair/") || path.EndsWith("_hir.mdl", StringComparison.Ordinal)) return "hair";
+            return path.Contains("/equipment/") || path.Contains("/body/") || path.Contains("/tail/") ? "body" : "extra";
+        }
+    }
+}
 
 /// <summary> Reads the models of your character from the game, read only. Call on the framework thread only. </summary>
 public static unsafe class LiveModels
@@ -49,6 +76,8 @@ public static unsafe class LiveModels
             return null;
         }
 
+        var wearer = cb->GetModelType() == CsCharacterBase.ModelType.Human ? ((Human*)cb)->RaceSexId : (ushort)0;
+        Span<byte> pathBuffer = stackalloc byte[CsCharacterBase.PathBufferSize];
         var list = new List<LiveModel>();
         for (var i = 0; i < slots; ++i)
         {
@@ -81,7 +110,19 @@ public static unsafe class LiveModels
                     materials[j] = new LiveMaterial(mtrl, textures);
                 }
 
-            list.Add(new LiveModel(i, path, model->EnabledAttributeIndexMask, model->EnabledShapeKeyIndexMask, materials));
+            ushort source = 0;
+            if (wearer != 0 && i is <= 9 or 13 or 14 or 16 or 17)
+            {
+                if (Path.IsPathRooted(path))
+                {
+                    pathBuffer.Clear();
+                    var original = cb->ResolveMdlPath(pathBuffer, (uint)i);
+                    if (!original.IsEmpty) source = EquipmentFit.ModelRace(Encoding.UTF8.GetString(original));
+                }
+                if (source == 0) source = EquipmentFit.ModelRace(path);
+            }
+            list.Add(new LiveModel(i, path, model->EnabledAttributeIndexMask, model->EnabledShapeKeyIndexMask, materials)
+                { Wearer = wearer, EquipmentRace = source });
         }
 
         if (list.Count == 0)

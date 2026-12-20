@@ -211,44 +211,72 @@ public sealed partial class SculptWindow
     // ---- the focus camera ----
 
     /// <summary> Which way the face looks and where the character's left is, level with the ground. </summary>
-    private bool FaceDirections(Dictionary<string, LiveBone> bones, out Vector3 forward, out Vector3 left)
+    private bool FaceDirections(IReadOnlyDictionary<string, LiveBone> bones, bool followHead, out Vector3 forward, out Vector3 left)
     {
+        // Read sides from the reference pose, so looking over one shoulder does
+        // not swap left and right when both eyes cross the body's centre line.
+        Vector3? Position(string name) => Sculptor.Rest.TryGetValue(name, out var rest)
+            ? rest.Position : bones.TryGetValue(name, out var bone) ? bone.Model : null;
         var front = 1f;
-        if (bones.TryGetValue("j_kao", out var head) && (bones.TryGetValue("j_f_hana", out var nose) || bones.TryGetValue("j_f_memoto", out nose)))
-            front = nose.Model.Z - head.Model.Z < 0 ? -1f : 1f;
+        if (Position("j_kao") is { } head && (Position("j_f_hana") ?? Position("j_f_memoto")) is { } nose)
+            front = nose.Z < head.Z ? -1f : 1f;
         var leftSign = 1f;
-        foreach (var name in new[] { "j_f_eye_l", "j_mimi_l", "j_ude_a_l", "j_asi_a_l" })
-            if (bones.TryGetValue(name, out var b) && MathF.Abs(b.Model.X) > 0.001f)
+        foreach (var name in new[] { "j_f_eye", "j_mimi", "j_ude_a", "j_asi_a" })
+            if (Position(name + "_l") is { } l && Position(name + "_r") is { } r && MathF.Abs(l.X - r.X) > 0.001f)
             {
-                leftSign = MathF.Sign(b.Model.X);
+                leftSign = MathF.Sign(l.X - r.X);
                 break;
             }
 
-        forward = Vector3.Transform(new Vector3(0, 0, front), _rootRotation) with { Y = 0 };
-        left = Vector3.Transform(new Vector3(leftSign, 0, 0), _rootRotation) with { Y = 0 };
-        if (forward.LengthSquared() < 1e-6f || left.LengthSquared() < 1e-6f)
+        var facing = new Vector3(0, 0, front);
+        if (followHead && bones.TryGetValue("j_kao", out var posed))
+            facing = Sculptor.BodyToSeen(posed, facing);
+        forward = Vector3.Transform(facing, _rootRotation) with { Y = 0 };
+        left = default;
+        if (!(forward.LengthSquared() >= 1e-6f) || !float.IsFinite(forward.LengthSquared()))
             return false;
         forward = Vector3.Normalize(forward);
-        left = Vector3.Normalize(left);
+        left = Vector3.Cross(Vector3.UnitY, forward) * (leftSign * front);
         return true;
     }
 
     /// <summary> Turns the camera to look at the character from this side: 0 front, a quarter turn is its left, half is the back. </summary>
-    private void TurnView(float angle, Dictionary<string, LiveBone> bones)
+    private void TurnView(float angle, Dictionary<string, LiveBone> bones, bool followHead = true)
     {
-        if (!_plugin.VisualToolsAllowed) return;
+        if (!_plugin.CameraAllowed) return;
         var cam = _plugin.Camera;
         cam.Begin();
-        if (!cam.On || !FaceDirections(bones, out var forward, out var left))
+        if (!cam.On || !FaceDirections(bones, followHead, out var forward, out var left))
             return;
         var from = forward * MathF.Cos(angle) + left * MathF.Sin(angle);
         cam.TurnTo(MathF.Atan2(from.X, from.Z), 0.05f);
+        if (_aimGroup is not null) cam.Centre();
+    }
+
+    // Measure a vertical segment the length of the eye spacing. Measuring the
+    // eyes directly on screen would make a side view appear infinitely small.
+    private float FaceZoom(Dictionary<string, LiveBone> bones, float fallback)
+    {
+        foreach (var (leftName, rightName) in SurfaceTargets.EyePairs)
+        {
+            if (!bones.TryGetValue(leftName, out var left) || !bones.TryGetValue(rightName, out var right)) continue;
+            float width = Vector3.Distance(left.World, right.World);
+            if (!(width is > .01f and < .2f)) continue;
+            var centre = (left.World + right.World) * .5f;
+            var offset = Vector3.UnitY * (.5f * width);
+            if (!_viewport.WorldToScreen(centre - offset, out var a, out _) ||
+                !_viewport.WorldToScreen(centre + offset, out var b, out _)) continue;
+            var size = ImGui.GetMainViewport().Size;
+            float targetSpan = .22f * MathF.Min(size.X, size.Y) * (fallback / 2.4f);
+            return _plugin.Camera.FitZoom(Vector2.Distance(a, b), targetSpan, fallback);
+        }
+        return fallback;
     }
 
     /// <summary> Sends the camera to an area: the view that shows it best, as close as suits it, the area in the middle. </summary>
     private void FocusOn(string group, Dictionary<string, LiveBone> bones, bool turn)
     {
-        if (!_plugin.VisualToolsAllowed) return;
+        if (!_plugin.CameraAllowed) return;
         var cam = _plugin.Camera;
         cam.Begin();
         if (!cam.On)
@@ -267,9 +295,9 @@ public sealed partial class SculptWindow
             "tail" => (MathF.PI, 1f),
             _ => (0f, 1f),
         };
-        cam.Zoom = zoom;
+        cam.Zoom = FaceGroups.Contains(group) ? FaceZoom(bones, zoom) : zoom;
         if (turn)
-            TurnView(view, bones);
+            TurnView(view, bones, FaceGroups.Contains(group) || group == "ears");
         if (bones.Count > 0)
         {
             _aimGroup = group;
@@ -285,16 +313,24 @@ public sealed partial class SculptWindow
     /// <summary> Every frame while sculpting: tells the camera what the screen shows, so it can steer. </summary>
     private void CameraTick(Dictionary<string, LiveBone> bones)
     {
-        if (!_plugin.VisualToolsAllowed) return;
+        if (!_plugin.CameraAllowed || Sculptor.Views?.Turning == true) return;
         var cam = _plugin.Camera;
         if (!cam.On)
             return;
+        if (ImGui.IsMouseDragging(ImGuiMouseButton.Right) && !ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow))
+            cam.CancelMotion();
         Vector3? away = null;
-        if ((HeadCentre(bones) ?? (bones.TryGetValue("j_kao", out var head) ? head.World : null)) is { } centre && Camera(centre) is { } at)
-            away = at.Away;
+        if (cam.Turning)
+        {
+            if ((HeadCentre(bones) ?? (bones.TryGetValue("j_kao", out var head) ? head.World : null)) is { } centre && Camera(centre) is { } at)
+                away = at.Away;
+            else
+                // At a high zoom the face can leave the viewport before centring starts.
+                away = _viewport.ModelRay(ImGui.GetMainViewport().Size * .5f, Vector3.Zero, Quaternion.Identity, Vector3.One)?.Direction;
+        }
 
         float? aimY = null;
-        if (_aimGroup is not null)
+        if (cam.Centring && _aimGroup is not null)
         {
             var sum = Vector3.Zero;
             var count = 0;
@@ -319,7 +355,7 @@ public sealed partial class SculptWindow
 
     private void DrawCameraControls(Dictionary<string, LiveBone> bones, float s)
     {
-        if (!_plugin.VisualToolsAllowed) return;
+        if (!_plugin.CameraAllowed) return;
         var cam = _plugin.Camera;
         (string Label, float Angle, string Tip)[] views =
         {
@@ -362,6 +398,22 @@ public sealed partial class SculptWindow
 
         Tip(Loc.T("Closer than the game's closest view (the lens gets narrower, the camera stays where it is, so nothing is cut off). The area you picked is brought to the middle of the screen."));
 
+        if (ImGui.Button(Loc.T("Frame face") + "##frame"))
+            FocusOn("face", bones, true);
+        if (ImGui.IsItemClicked(ImGuiMouseButton.Right))
+            FocusOn("face", bones, false);
+        Tip(Loc.T("Fit the face to the screen. Right-click to keep the current angle."));
+        ImGui.SameLine(0, 4 * s);
+        if (ImGui.Button(Loc.T("Save view") + "##remember"))
+            cam.RememberView();
+        Tip(Loc.T("Remember this angle, distance and zoom until you reset the camera or stop editing."));
+        ImGui.SameLine(0, 4 * s);
+        ImGui.BeginDisabled(!cam.HasSavedView);
+        if (ImGui.Button(Loc.T("Recall") + "##recall") && cam.RecallView())
+            _aimGroup = null;
+        ImGui.EndDisabled();
+        Tip(Loc.T("Return to the saved camera view without changing the sculpt."));
+
         var follow = Config.FocusOnZone;
         if (ImGui.Checkbox(Loc.T("Go to the area I pick"), ref follow))
         {
@@ -387,7 +439,7 @@ public sealed partial class SculptWindow
             Tip(Loc.T("Zoom and view height go back to how the game had them."));
         }
 
-        ImGui.TextColored(Theme.Faint, Loc.T("You keep turning and zooming with the mouse as always. Move the camera outside the highlighted area."));
+        Wrapped(Theme.Faint, Loc.T("You keep turning and zooming with the mouse as always. Move the camera outside the highlighted area."));
         if (Config.TestLine)
             ImGui.TextColored(Theme.Faint, "camera: " + cam.State);
     }
@@ -434,8 +486,12 @@ public sealed partial class SculptWindow
 
     private void DrawNudge(LiveBone bone, Dictionary<string, LiveBone> bones, float s)
     {
-        ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(Theme.Muted, Loc.T("Tiny steps:"));
+        var direct = Modes.Mode == EditorMode.Direct;
+        if (!direct)
+        {
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextColored(Theme.Muted, Loc.T("Tiny steps:"));
+        }
         var dir = Vector2.Zero;
         (FontAwesomeIcon Icon, Vector2 Way, ImGuiKey Key)[] arrows =
         {
@@ -446,7 +502,7 @@ public sealed partial class SculptWindow
         };
         foreach (var (icon, way, k) in arrows)
         {
-            ImGui.SameLine(0, 3 * s);
+            if (!direct || k != ImGuiKey.LeftArrow) ImGui.SameLine(0, 3 * s);
             if (Icons.Button(icon, "nudge" + k))
                 dir = way;
         }
@@ -454,8 +510,8 @@ public sealed partial class SculptWindow
         Tip(Loc.T("Move the selection by one step in screen space."));
         ImGui.SameLine();
         var step = Config.NudgeStep;
-        ImGui.SetNextItemWidth(90 * s);
-        if (ImGui.SliderFloat("##nudgestep", ref step, 0.05f, 2f, "%.2f mm"))
+        ImGui.SetNextItemWidth(direct ? -1 : 90 * s);
+        if (ImGui.SliderFloat("##nudgestep", ref step, 0.05f, 2f, "%.2f mm", ImGuiSliderFlags.AlwaysClamp) && float.IsFinite(step))
             Config.NudgeStep = step;
         if (ImGui.IsItemDeactivatedAfterEdit())
             _plugin.SaveConfig();
@@ -463,28 +519,29 @@ public sealed partial class SculptWindow
 
         if (dir != Vector2.Zero) NudgeSelection(bone, dir);
     }
-    private void NudgeSelection(LiveBone bone, Vector2 dir)
+    private (long Revision, Guid Layer, string Name, Vector2 Dir, int Depth) _nudgeTarget;
+
+    private void NudgeSelection(LiveBone bone, Vector2 dir, int depth = 0)
     {
-        if (!Sculptor.Editable || Camera(bone.World) is not { } cam)
+        if (!Sculptor.CanChange(bone.Name) || Sculptor.InGesture || Camera(AtSkin(bone).World) is not { } cam)
             return;
-        var way3 = cam.Pixels(dir * 10f);
-        if (way3.LengthSquared() < 1e-12f)
+        var way3 = depth == 0 ? cam.Pixels(dir * 10f) : cam.Away * depth;
+        if (!float.IsFinite(way3.LengthSquared()) || way3.LengthSquared() < 1e-12f)
             return;
-        if ((DateTime.UtcNow - _lastNudge).TotalSeconds > 0.8)
-            Sculptor.Checkpoint();
+        // Key repeat is one undo step. A new selection, layer, direction, or
+        // intervening edit (including Undo) must always start a fresh step.
+        var revision = Sculptor.Revision;
+        var repeat = (DateTime.UtcNow - _lastNudge).TotalSeconds <= .8 &&
+            _nudgeTarget == (revision, Sculptor.Layer.Id, bone.Name, dir, depth);
+        if (!repeat) Sculptor.BeginGesture("Tiny steps");
+        try
+        {
+            ApplyMove(Weights(bone, null), ToModel(Vector3.Normalize(way3) * (Math.Clamp(Config.NudgeStep, 0.05f, 2f) / 1000f)));
+        }
+        finally { if (!repeat) Sculptor.EndGesture(); }
+        if (revision == Sculptor.Revision) return;
         _lastNudge = DateTime.UtcNow;
-        ApplyMove(Weights(bone, null), ToModel(Vector3.Normalize(way3) * (Math.Clamp(Config.NudgeStep, 0.05f, 2f) / 1000f)));
-    }
-
-    // ---- the glow ----
-
-    /// <summary> A soft light on a spot: rings of the same faint colour on top of each other, brightest in the middle. </summary>
-    private static void Halo(ImDrawListPtr draw, Vector2 at, float radius, Vector4 colour, float strength)
-    {
-        const int rings = 8;
-        var each = Theme.U32(colour with { W = Math.Clamp(strength / rings * 1.6f, 0.01f, 0.4f) });
-        for (var i = 0; i < rings; ++i)
-            draw.AddCircleFilled(at, radius * (1f - i / (float)rings), each, 28);
+        _nudgeTarget = (Sculptor.Revision, Sculptor.Layer.Id, bone.Name, dir, depth);
     }
 
     // When the model is unavailable, keep the same map filter and cycling

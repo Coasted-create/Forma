@@ -1,6 +1,7 @@
 // Modified for Forma, based on Sculpt+ by Coasted-create and contributors (Apache-2.0).
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.Command;
+using Dalamud.Interface.DragDrop;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Ipc;
@@ -22,6 +23,9 @@ public sealed class Plugin : IDalamudPlugin
     internal int OtherSculptors { get; private set; }
     internal bool AllowVisualsOnce { get; set; }
     internal bool VisualToolsAllowed => GameCompatible && (!OtherPoseTools || AllowVisualsOnce);
+    internal CammyBridge Cammy { get; }
+    internal bool ExternalCamera => Cammy.BlocksCamera;
+    internal bool CameraAllowed => VisualToolsAllowed && !ExternalCamera;
     internal bool AnimationAllowed => VisualToolsAllowed && Speed.CanHold;
     internal EditorModeManager Modes { get; }
     internal IKeyState Keys { get; }
@@ -35,6 +39,7 @@ public sealed class Plugin : IDalamudPlugin
     public IObjectTable Objects { get; }
     public IGameGui GameGui { get; }
     public ITextureProvider Textures { get; }
+    internal IDragDropManager DragDrop { get; }
     public ITextureReadbackProvider Readback { get; }
     public IPluginLog Log { get; }
     public IDataManager Data { get; }
@@ -49,7 +54,7 @@ public sealed class Plugin : IDalamudPlugin
 
     public Plugin(IDalamudPluginInterface pi, ICommandManager commands, IFramework framework, IObjectTable objects, IGameGui gameGui,
         ITextureProvider textures, ITextureReadbackProvider readback, IPluginLog log, ICondition condition, IGameInteropProvider interop, IDataManager data,
-        IPlayerState player, IClientState client, IKeyState keys)
+        IPlayerState player, IClientState client, IKeyState keys, IDragDropManager dragDrop)
     {
         _player = player;
         _client = client;
@@ -61,6 +66,7 @@ public sealed class Plugin : IDalamudPlugin
         Objects = objects;
         GameGui = gameGui;
         Textures = textures;
+        DragDrop = dragDrop;
         Readback = readback;
         Log = log;
         Data = data;
@@ -71,7 +77,8 @@ public sealed class Plugin : IDalamudPlugin
         ApplyLanguage();
         Theme = new Theme(pi.UiBuilder);
         Speed = new AnimationSpeed(interop, log, GameCompatible);
-        Camera = new FocusCamera(log);
+        Cammy = new CammyBridge(commands);
+        Camera = new FocusCamera(log) { ExternalCamera = () => ExternalCamera };
         Sculptor = new Sculptor(Config, new LiveEditorEnvironment(this, new CustomizePlusIpc(pi, CurrentActor)));
         Pictures = new ShapePictures(this);
         Window = new SculptWindow(this);
@@ -149,10 +156,12 @@ public sealed class Plugin : IDalamudPlugin
             {
                 _compatibilityAt = Environment.TickCount64 + 2000;
                 var loaded = PluginInterface.InstalledPlugins.Where(x => x.IsLoaded).Select(x => x.InternalName).ToList();
+                Cammy.Refresh(loaded.Contains("Cammy", StringComparer.OrdinalIgnoreCase));
                 OtherPoseTools = loaded.Any(x => x.Equals("Brio", StringComparison.OrdinalIgnoreCase) || x.Equals("Ktisis", StringComparison.OrdinalIgnoreCase));
                 OtherSculptors = loaded.Count(x => x == "SculptPlus");
-                if (!VisualToolsAllowed && Camera.On) Camera.End();
             }
+            if (Camera.On && !CameraAllowed) Camera.End();
+            Sculptor.Views?.Expire();
             if (!Window.IsOpen && Sculptor.Active) Sculptor.Stop();
             if (Sculptor.Active && Window.LastDraw > 0 && Environment.TickCount64 - Window.LastDraw > 2500) Sculptor.Stop(false);
             Pictures.Tick();

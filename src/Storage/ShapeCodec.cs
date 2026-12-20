@@ -99,6 +99,9 @@ internal static class ShapeCodec
     }
 
     internal static string Template(string name, JObject composed)
+        => SculptMath.Pack("\u0007" + TemplateData(name, composed).ToString(Formatting.None));
+
+    internal static JObject TemplateData(string name, JObject composed)
     {
         ValidateBones(composed);
         var bones = new JObject();
@@ -126,7 +129,7 @@ internal static class ShapeCodec
             ["IsWriteProtected"] = false,
             ["Source"] = 0
         };
-        return SculptMath.Pack("\u0007" + template.ToString(Formatting.None));
+        return template;
     }
 
     internal static string CleanName(string? name)
@@ -138,6 +141,7 @@ internal static class ShapeCodec
     internal static string Share(SculptShape shape)
     {
         var payload = new JObject { ["Name"] = shape.Name, ["Version"] = 2, ["Document"] = shape.Document, ["Bones"] = ParseObject(shape.Output) };
+        if (shape.Feature != null) payload["Feature"] = shape.Feature;
         var text = payload.ToString(Formatting.None);
         if (System.Text.Encoding.UTF8.GetByteCount(text) > MaxChars) throw new InvalidDataException("Shape too large.");
         return Prefix + SculptMath.Pack(text);
@@ -178,6 +182,9 @@ internal static class ShapeCodec
         var document = forma ? (string?)root["Document"] ?? "" : "";
         if (document.Length > 0) document = LayerDocument.Parse(document).Snapshot();
         if (document.Length == 0 && bones.Count == 0) throw new InvalidDataException("Empty template.");
-        return new SculptShape { Name = CleanName((string?)root[legacy ? "n" : "Name"]), Output = bones.ToString(Formatting.None), Document = document };
+        var feature = forma ? (string?)root["Feature"] : null;
+        var output = bones.ToString(Formatting.None);
+        FeatureLibrary.Validate(feature, output, document);
+        return new SculptShape { Name = CleanName((string?)root[legacy ? "n" : "Name"]), Output = output, Document = document, Feature = feature };
     }
 }

@@ -12,8 +12,8 @@
     <RootNamespace>Forma</RootNamespace>
     <Authors>Forma contributors</Authors>
     <Description>Forma live character editor. Based on Sculpt+ by Coasted-create and contributors.</Description>
-    <Version>1.0.1.0</Version>
-    <InformationalVersion>1.0.1-private</InformationalVersion>
+    <Version>2.3.2.0</Version>
+    <InformationalVersion>2.3.2-private</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Deterministic>true</Deterministic>
     <PathMap>$(MSBuildProjectDirectory)=/_/Forma</PathMap>
@@ -48,5 +48,6 @@
     <None Update="Forma.json;LICENSE;NOTICE" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="Lang/*.json" LogicalName="Forma.Lang.%(Filename).json" />
     <EmbeddedResource Include="src/Sculpt/bones.csv" LogicalName="Forma.bones.csv" />
+    <EmbeddedResource Include="tools/FormaChat.ps1;tools/FormaMcp.ps1" LogicalName="Forma.Assistant.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

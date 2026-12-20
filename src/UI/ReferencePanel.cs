@@ -1,0 +1,206 @@
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Textures.TextureWraps;
+
+namespace Forma;
+
+public sealed partial class SculptWindow
+{
+    private sealed class ReferencePhoto
+    {
+        internal readonly List<Vector2> Points = [];
+        internal Task<IDalamudTextureWrap>? Load;
+
+        internal void Clear()
+        {
+            Points.Clear();
+            if (Load != null)
+                _ = Load.ContinueWith(static task =>
+                {
+                    if (task.IsCompletedSuccessfully) task.Result.Dispose();
+                    else _ = task.Exception;
+                }, TaskScheduler.Default);
+            Load = null;
+        }
+    }
+
+    private readonly ReferencePhoto _example = new(), _currentPhoto = new();
+    private readonly HashSet<string> _omitGuides = new();
+    private bool _matching, _bodyMatch;
+    private string _referencePath = "", _referenceIssue = "";
+    private long _photoRevision;
+    private float _matchStrength = 45;
+    private CancellationTokenSource? _photoLifetime;
+
+    private void ClearReference()
+    {
+        _matching = false;
+        _referencePath = _referenceIssue = "";
+        _photoLifetime?.Cancel();
+        CloseReferenceInputs();
+        _photoLifetime?.Dispose();
+        _photoLifetime = null;
+        _example.Clear();
+        _currentPhoto.Clear();
+        _omitGuides.Clear();
+    }
+
+    private void ReferencePanel(float s)
+    {
+        if (ImGui.Button(_matching ? Loc.T("Close reference") : Loc.T("Match a reference"), new Vector2(0, 27 * s)))
+        {
+            if (_matching) ClearReference();
+            else { _matching = true; _photoLifetime = new(); }
+        }
+        Tip(Loc.T("Use a local photo and paired landmarks to suggest slider adjustments."));
+    }
+
+    private async Task<IDalamudTextureWrap> ReadCurrent(CharacterCrop frame, CancellationToken token)
+    {
+        var jpeg = await CharacterPicture.CaptureAsync(_plugin, frame, token).ConfigureAwait(false);
+        return await _plugin.Textures.CreateFromImageAsync(jpeg, "Forma.LocalComparison", token).ConfigureAwait(false);
+    }
+
+    private void ReferenceWindow(float s)
+    {
+        if (!_matching || _photoLifetime == null) return;
+        ImGui.SetNextWindowSize(new Vector2(800, 718) * s, ImGuiCond.FirstUseEver);
+        ImGui.SetNextWindowSizeConstraints(new Vector2(435, 335) * s, new Vector2(4000));
+        bool open = true;
+        try
+        {
+            if (ImGui.Begin("Forma  /  " + Loc.T("Match a reference") + "###formaReference", ref open, ImGuiWindowFlags.NoCollapse))
+            {
+                DrawReference(s, _photoLifetime.Token);
+                DrawReferenceBrowser();
+            }
+        }
+        finally { ImGui.End(); }
+        if (!open) ClearReference();
+    }
+
+    private void DrawReference(float s, CancellationToken token)
+    {
+        FinishReferenceInput();
+        var body = _bodyMatch;
+        if (ImGui.RadioButton(Loc.T("Face"), !body)) body = false;
+        ImGui.SameLine();
+        if (ImGui.RadioButton(Loc.T("Body"), body)) body = true;
+        if (body != _bodyMatch)
+        {
+            _bodyMatch = body;
+            _example.Points.Clear();
+            _currentPhoto.Clear();
+            _omitGuides.Clear();
+        }
+        var guides = body ? ReferenceFit.Body : ReferenceFit.Face;
+        DrawReferenceInputs(s, token);
+        ImGui.BeginDisabled(Sculptor.PreviewPending || _currentPhoto.Load is { IsCompleted: false } ||
+            Sculptor.ShowOriginal || Sculptor.Compare != null || Sculptor.Views?.Turning == true);
+        if (ImGui.Button(Loc.T("Capture current view"), new(-1, ImGui.GetFrameHeight())))
+        {
+            _referenceIssue = "";
+            if (FrameCharacter(body) is { } frame)
+            {
+                _currentPhoto.Clear();
+                _photoRevision = Sculptor.Revision;
+                _currentPhoto.Load = ReadCurrent(frame, token);
+            }
+            else _referenceIssue = Loc.T("Frame your character in the game and retry.");
+        }
+        ImGui.EndDisabled();
+        if (_referenceImport != null) Wrapped(Theme.Muted, Loc.T("Loading…"));
+        if (_referenceInputError != "") Wrapped(Theme.Warn, _referenceInputError);
+        if (_referenceIssue != "") Wrapped(Theme.Warn, _referenceIssue);
+        var available = ImGui.GetContentRegionAvail();
+        var box = new Vector2(Math.Max(1, (available.X - ImGui.GetStyle().ItemSpacing.X) / 2),
+            Math.Clamp(available.Y - 260 * s, 180 * s, 940 * s));
+        DrawPhoto(_example, guides, box, s, "A");
+        ImGui.SameLine();
+        DrawPhoto(_currentPhoto, guides, box, s, "B");
+        if (_currentPhoto.Load?.IsCompletedSuccessfully != true || _example.Load?.IsCompletedSuccessfully != true ||
+            _referenceImport != null) return;
+        if (_photoRevision != Sculptor.Revision)
+        {
+            Wrapped(Theme.Warn, Loc.T("The preview changed. Capture again before matching."));
+            return;
+        }
+        var proposed = ReferenceFit.Suggest(guides, _example.Points, _currentPhoto.Points);
+        if (proposed.Count == 0)
+        {
+            if (Math.Min(_example.Points.Count, _currentPhoto.Points.Count) < 4)
+                Wrapped(Theme.Muted, Loc.T("Make four clicks on each image for your first comparison. The first pair sets the scale."));
+            else Wrapped(Theme.Muted, Loc.T("No adjustment suggested yet. Check the marks or continue with the next feature."));
+            return;
+        }
+        var selected = new List<ReferenceChange>();
+        foreach (var value in proposed)
+        {
+            var allowed = Sculptor.ReferenceAllowed(value.Key);
+            var use = allowed && !_omitGuides.Contains(value.Key);
+            ImGui.BeginDisabled(!allowed);
+            if (ImGui.Checkbox(SliderLabel(value.Key) + $"  {value.Ratio:0.00}×  ·  Δ {value.Amount * _matchStrength / 100:+0.00;-0.00;0.00}##ref" + value.Key, ref use))
+            {
+                if (use) _omitGuides.Remove(value.Key); else _omitGuides.Add(value.Key);
+            }
+            if (allowed && use) selected.Add(value);
+            ImGui.EndDisabled();
+        }
+        ImGui.SetNextItemWidth(180 * s);
+        ImGui.SliderFloat(Loc.T("Strength") + "##guide", ref _matchStrength, 1, 100, "%.0f %%", ImGuiSliderFlags.AlwaysClamp);
+        ImGui.BeginDisabled(selected.Count == 0 || !Sculptor.Editable || Sculptor.PreviewPending);
+        if (ImGui.Button(Loc.T("Try on a new layer")))
+        {
+            if (Sculptor.FitReference(selected, _matchStrength / 100, _photoRevision)) _referenceIssue = Loc.T("Reference layer added. Adjust strength in Layers.");
+            else _referenceIssue = Loc.T("Check layer space, limits and masks before retrying.");
+        }
+        ImGui.EndDisabled();
+    }
+
+    private void DrawPhoto(ReferencePhoto photo, WidthGuide[] guides, Vector2 box, float s, string id)
+    {
+        ImGui.PushID(id);
+        ImGui.BeginGroup();
+        var p = ImGui.GetCursorScreenPos();
+        var draw = ImGui.GetWindowDrawList();
+        draw.AddRectFilled(p, p + box, Theme.U32(Theme.Card), 6 * s);
+        var points = photo.Points;
+        var clicked = ImGui.InvisibleButton("##photo", box);
+        var source = id == "A";
+        if (source) ReferenceDropTarget(p, box, s, clicked);
+        if (photo.Load is { IsCompletedSuccessfully: true } ready)
+        {
+            var image = ready.Result;
+            var scale = Math.Min(box.X / image.Width, box.Y / image.Height);
+            var size = new Vector2(image.Width, image.Height) * scale;
+            var start = p + (box - size) / 2;
+            draw.AddImage(image.Handle, start, start + size);
+            var local = ImGui.GetIO().MousePos - start;
+            if (ImGui.IsItemClicked(ImGuiMouseButton.Left) && _referenceImport == null && points.Count < guides.Length * 2 &&
+                local.X >= 0 && local.Y >= 0 && local.X <= size.X && local.Y <= size.Y)
+                points.Add(local / scale);
+            for (int i = 0; i < points.Count; ++i)
+            {
+                var at = start + points[i] * scale;
+                if (i % 2 == 1) draw.AddLine(start + points[i - 1] * scale, at, Theme.U32(Theme.Accent), 2 * s);
+                draw.AddCircleFilled(at, 4 * s, 0xFF131619);
+                draw.AddCircleFilled(at, 2.6f * s, Theme.U32(Theme.Accent));
+            }
+        }
+        else if (!source && photo.Load == null)
+            ReferenceHint(p, box, s, false);
+        ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + box.X);
+        var label = photo.Load == null ? (id == "A" ? Loc.T("Reference photo") : Loc.T("Current character"))
+            : !photo.Load.IsCompleted ? Loc.T("Loading…") : !photo.Load.IsCompletedSuccessfully ? Loc.T("Image unavailable. Check the file or framing.")
+            : points.Count < guides.Length * 2 ? $"{points.Count / 2 + 1}/{guides.Length}  ·  " + ReferencePrompt(_bodyMatch, points.Count) : Loc.T("Complete");
+        ImGui.TextColored(photo.Load?.IsCompletedSuccessfully == true && points.Count < guides.Length * 2 ? Theme.Accent : Theme.Text, label);
+        ImGui.PopTextWrapPos();
+        ImGui.BeginDisabled(points.Count == 0);
+        if (ImGui.SmallButton(Loc.T("Undo point")) && points.Count > 0) points.RemoveAt(points.Count - 1);
+        ImGui.SameLine();
+        if (ImGui.SmallButton(Loc.T("Clear marks"))) points.Clear();
+        ImGui.EndDisabled();
+        ImGui.EndGroup();
+        ImGui.PopID();
+    }
+}

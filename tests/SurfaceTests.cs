@@ -26,16 +26,17 @@ internal static class SurfaceTests
         check("surface: miss, backwards and degenerate ray", picker.Pick(new(new(4, 4, 0), -Vector3.UnitZ), rest, pose).Count == 0
             && picker.Pick(ray with { Direction = Vector3.UnitZ }, rest, pose).Count == 0
             && picker.Pick(default, rest, pose).Count == 0);
-        var patches = new List<SurfaceTint>();
+        var patches = new List<SurfacePatch>();
         var smart = new Dictionary<string, float> { { "Front", 1 }, { "FrontR", .4f }, { "Back", 1 } };
-        picker.Highlight(hits[0], rest, pose, smart, 2, .2f, patches);
+        var contact = picker.Highlight(hits[0], rest, pose, smart, 2, patches);
         check("surface: neighboring triangles highlighted without bleeding to back layer", patches.Count == 2 &&
-            patches.All(p => p.A.Z == .5f && p.Intensity > 0 && p.Intensity <= 1));
-        picker.Highlight(hits[0], rest, pose, smart, .04f, .3f, patches);
+            contact == hits[0].Position && patches.All(p => p.A.Z == .5f && p.Weights.X == 1 && p.Weights.Y == .4f));
+        picker.Highlight(hits[0], rest, pose, smart, .04f, patches);
         check("surface: small brush never tints an oversized triangle", patches.Count == 0);
         pose["Front"] = pose["Front"] with { Model = new(0, 0, .2f) };
-        picker.Highlight(hits[0], rest, pose, smart, 2, .2f, patches);
-        check("surface: active highlight follows posed joint", patches.Count > 0 && patches.Any(p => p.A.Z > .6f || p.B.Z > .6f || p.C.Z > .6f));
+        contact = picker.Highlight(hits[0], rest, pose, smart, 2, patches);
+        check("surface: active highlight follows posed joint", contact is { } p && Math.Abs(p.Z - .65f) < .00001f &&
+            patches.Count > 0 && patches.Any(patch => patch.A.Z > .6f || patch.B.Z > .6f || patch.C.Z > .6f));
         var shifted = picker.Pick(ray, rest, pose);
         check("surface: grabbing the weighted bone displaces the picked point", Math.Abs(shifted[0].Position.Z - .65f) < 1e-5f);
         pose.Remove("Front");
@@ -53,7 +54,8 @@ internal static class SurfaceTests
         catch (OperationCanceledException) { didCancel = true; }
         check("surface: model refresh can cancel a stale decode", didCancel);
         var game = Array.IndexOf(args, "--game");
-        if (game >= 0) ProbeGame(args[game + 1], check);
+        var proof = Array.IndexOf(args, "--studio-proof");
+        if (game >= 0) ProbeGame(args[game + 1], check, proof >= 0 ? args[proof + 1] : null);
         var faceList = Array.IndexOf(args, "--face-list");
         if (faceList >= 0) FacePickingTests.ProbeLocal(args[faceList + 1], check);
         var modelFolder = Array.IndexOf(args, "--models");
@@ -70,9 +72,10 @@ internal static class SurfaceTests
         }
     }
 
-    private static void ProbeGame(string root, Action<string, bool> check)
+    private static void ProbeGame(string root, Action<string, bool> check, string? proof)
     {
         using var game = new Lumina.GameData(root, new Lumina.LuminaOptions { CacheFileResources = false, LoadMultithreaded = false });
+        EquipmentFitTests.Game(game, check, proof);
         var samples = new List<string>();
         var races = new HashSet<string>();
         for (int i = 1; i <= 18; i++)

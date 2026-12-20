@@ -13,6 +13,7 @@ public sealed partial class SculptWindow
     private readonly HashSet<string> _selection = new(StringComparer.Ordinal);
     private string? _context;
     private string? _surfacePick;
+    private string? _isolated;
     private bool _keyboardActive;
     private bool _cancelledPress;
     private bool _originalHeld, _compareHeld;
@@ -35,6 +36,7 @@ public sealed partial class SculptWindow
 
     private void Switch(EditorMode mode)
     {
+        _isolated = null;
         EndStroke(false);
         _benchMode = 0;
         _benchDrag = null;
@@ -62,6 +64,7 @@ public sealed partial class SculptWindow
         var bones = SculptBones.Read(current.Address, out _rootRotation, out _rootScale);
         if (!bones.ContainsKey("j_kao") || !bones.ContainsKey("j_kosi") || bones.Count < 16)
         {
+            Sculptor.Views?.Discard();
             _missingRig++;
             Wrapped(Theme.Warn, Loc.T("Waiting for the character model."));
             if (_missingRig > 120 || ImGui.Button(Loc.T("Emergency reset"))) Sculptor.Emergency();
@@ -72,8 +75,10 @@ public sealed partial class SculptWindow
         _missingRig = 0;
         _sessionCharacter = current.ContentId;
         if (newRig) _surface.Clear();
-        if (_surface.Refresh(current.Address, LastDraw) || newRig)
+        if (_surface.Refresh(current.Address, LastDraw, bones) || newRig)
         {
+            _isolated = null;
+            Sculptor.Views?.Discard();
             EndStroke(true);
             _bench?.Clear();
             _skin.Clear();
@@ -83,10 +88,20 @@ public sealed partial class SculptWindow
         }
         Sculptor.Live = bones;
         SkinTick(bones);
+        ReviewTick();
         DrawInteractive(bones, s);
     }
     internal void DrawInteractive(Dictionary<string, LiveBone> bones, float s)
     {
+        if (Sculptor.Views is { Turning: true } views)
+        {
+            var io = ImGui.GetIO();
+            views.UpdateTurn(_viewport.Hidden || _viewport.TextInput || io.WantTextInput ||
+                ImGui.IsAnyItemActive() || ImGui.IsMouseDown(ImGuiMouseButton.Left) ||
+                ImGui.IsMouseDown(ImGuiMouseButton.Right) || io.MouseWheel != 0 ||
+                ImGui.IsKeyPressed(ImGuiKey.Escape) || ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopup) ||
+                Sculptor.InGesture || Sculptor.PreviewPending || Sculptor.ShowOriginal || Sculptor.Compare != null);
+        }
         if (_viewport.Hidden || _viewport.TextInput)
         {
             if (_dragging != null || _benchDrag != null || Sculptor.InGesture)
@@ -132,17 +147,22 @@ public sealed partial class SculptWindow
             PictureTick(bones);
         }
         CameraTick(bones);
+        if (!_hideDots) ReferenceWindow(s);
         if (!_hideDots && (Modes.Has(Tools.Points) || Modes.Has(Tools.Surface) || Modes.Has(Tools.Gizmo)))
             DrawHandles(bones, s);
         else if (_dragging != null) EndStroke(false);
         if (!_hideDots) DrawWorkbench(bones, s);
         if (Sculptor.InGesture && _dragging == null && _benchDrag == null && !ImGui.IsAnyItemActive()) Sculptor.EndGesture();
+        // Only service this session's local requests while the editor is
+        // visible, the rig is current, and no UI interaction is in progress.
+        if (Sculptor.ChatEnabled && !ImGui.IsAnyItemActive() && !ImGui.GetIO().WantTextInput &&
+            !ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopup)) Sculptor.PumpChat();
     }
     internal void DrawPanels(Dictionary<string, LiveBone> bones, float s)
     {
         Toolbar(s);
         if (!Sculptor.Active) return;
-        var comparison = Sculptor.Comparison;
+        var comparison = _compareVersion ?? Sculptor.Comparison;
         Sculptor.ShowOriginal = _originalHeld;
         Sculptor.Compare = !_originalHeld && _compareHeld ? comparison : null;
         _hideDots = _originalHeld || Sculptor.Compare != null;
@@ -238,6 +258,8 @@ public sealed partial class SculptWindow
     }
     private void BeginSession(bool recover)
     {
+        _assistantOpen = false;
+        _assistantTest = null;
         Modes.Start();
         _panel = Panel.Tools;
         _sessionCharacter = 0;
@@ -252,15 +274,25 @@ public sealed partial class SculptWindow
 
     private void Toolbar(float s)
     {
+        var barWidth = ImGui.GetContentRegionAvail().X;
         if (!_small)
         {
             var pos = ImGui.GetCursorScreenPos();
             ImGui.GetWindowDrawList().AddCircleFilled(pos + new Vector2(4, 8) * s, 3.8f * s, Theme.U32(Theme.Accent));
             ImGui.Indent(15 * s);
-            ImGui.TextColored(Theme.Accent, "F O R M A    /    LIVE");
+            ImGui.TextColored(Theme.Accent, Sculptor.ChatEnabled ? "F O R M A    /    LIVE + AI" : "F O R M A    /    LIVE");
+            if (Sculptor.Views is { } views)
+            {
+                ImGui.SameLine();
+                var recent = views.Turning || (views.LastRequest >= 0 && Environment.TickCount64 - views.LastRequest < 2400);
+                ImGui.TextColored(recent ? Theme.Warn : Theme.Accent, recent ? Loc.T("View requested") :
+                    views.AllowBody ? Loc.T("Face + body") : Loc.T("Face only"));
+                Tip(Loc.T("Disable character views in Settings at any time."));
+            }
             ImGui.Unindent(15 * s);
             ImGui.SameLine();
-            ImGui.TextColored(Theme.Muted, Short(Sculptor.Layer.Name, 32));
+            int space = (int)(ImGui.GetContentRegionAvail().X / (9 * s));
+            ImGui.TextColored(Theme.Muted, Short(Sculptor.Layer.Name, Math.Clamp(space, 2, 32)));
             Tip(Loc.T("Active layer") + " · " + Sculptor.Layer.Name);
         }
         var frozen = Sculptor.Frozen;
@@ -278,7 +310,7 @@ public sealed partial class SculptWindow
         ActionButton("before", FontAwesomeIcon.Eye, ActionLabel(EditorAction.Original), before, Sculptor.ShowOriginal);
         _originalHeld |= before && ImGui.IsItemActive();
         ImGui.SameLine(0, 4 * s);
-        var compare = Sculptor.Comparison;
+        var compare = _compareVersion ?? Sculptor.Comparison;
         Theme.Button("A/B", new(46 * s, 0), Sculptor.Compare != null ? Theme.Kind.Primary : Theme.Kind.Ghost, FontAwesomeIcon.None, compare != null, "##barAB");
         Tip(compare == null ? Loc.T("Choose an A/B shape in the gallery.") : ActionLabel(EditorAction.Compare) + " · " + compare.Name);
         _compareHeld |= compare != null && ImGui.IsItemActive();
@@ -299,6 +331,17 @@ public sealed partial class SculptWindow
         ImGui.SameLine(0, 4 * s);
         if (ActionButton("reset", FontAwesomeIcon.Stop, ActionLabel(EditorAction.Emergency), true, false, Theme.Kind.Danger))
             Sculptor.Emergency();
+        if (barWidth >= 414 * s && Sculptor.Active)
+        {
+            ImGui.SameLine(0, 4 * s);
+            if (Theme.Button(Loc.T("AI"), new(42 * s, ImGui.GetFrameHeight() + 5 * s),
+                _assistantOpen || Sculptor.ChatEnabled ? Theme.Kind.Primary : Theme.Kind.Secondary, id: "##assistantShortcut"))
+            {
+                if (_assistantOpen) Go(Panel.Tools);
+                else OpenAssistantSetup();
+            }
+            Tip(Loc.T("AI Assistant setup"));
+        }
     }
     private void DrawModes(float s)
     {
@@ -317,6 +360,7 @@ public sealed partial class SculptWindow
     }
     private void Go(Panel panel)
     {
+        _assistantOpen = false;
         if (_small) ToggleSmall();
         if (_panel == Panel.Variations && panel != Panel.Variations)
         {
@@ -351,7 +395,8 @@ public sealed partial class SculptWindow
     }
     private void PanelContents(Dictionary<string, LiveBone> bones, float s)
     {
-        _plugin.Theme.HeadingText(_panel == Panel.Tools ? Modes.Current.Label : Loc.Name(_panel));
+        _plugin.Theme.HeadingText(_panel == Panel.Settings && _assistantOpen ? Loc.T("AI Assistant setup") :
+            _panel == Panel.Tools ? Modes.Current.Label : Loc.Name(_panel));
         if (_panel == Panel.Tools && Config.ShowHints) Wrapped(Theme.Muted, Modes.Current.Hint);
         if (_hideDots) Wrapped(Theme.Accent, Sculptor.ShowOriginal ? Loc.T("Original") : Sculptor.Compare!.Name);
         if (!Sculptor.Layer.Editable && _panel == Panel.Tools)

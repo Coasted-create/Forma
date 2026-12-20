@@ -4,10 +4,38 @@ using Forma.Model;
 
 namespace Forma;
 
+/// <summary>Camera-relative lighting for both clay models. Angles in degrees, intensities in percent.</summary>
+internal readonly record struct StudioLighting(float Direction, float Elevation, float Fill, float Backdrop)
+{
+    internal static readonly StudioLighting Soft = new(-28, 30, 37, 17);
+    internal static readonly StudioLighting Side = new(65, 20, 24, 14);
+    internal static readonly StudioLighting High = new(-8, 70, 28, 32);
+
+    internal Vector3 Key
+    {
+        get
+        {
+            float yaw = Direction * MathF.PI / 180f, pitch = Elevation * MathF.PI / 180f;
+            return new(MathF.Sin(yaw) * MathF.Cos(pitch), MathF.Sin(pitch), MathF.Cos(yaw) * MathF.Cos(pitch));
+        }
+    }
+
+    internal Vector4 Background => new(new Vector3(Backdrop * .01f), 1f);
+
+    // A soft transition into the fill keeps the unlit cheek readable at a grazing angle.
+    internal float Shade(float cosine)
+    {
+        var fill = Fill * .01f;
+        var diffuse = (cosine + MathF.Sqrt(cosine * cosine + .03f)) / (1 + MathF.Sqrt(1.03f));
+        return fill + (1f - fill) * diffuse;
+    }
+}
+
 /// <summary> One mesh on the workbench: how it is stored, who moves each point, and where the points are right now. </summary>
 public sealed class BenchMesh
 {
-    public string Kind = "face";                       // "face" or "hair"
+    internal int Slot = -1;
+    public string Kind = "face";                       // "face", "hair", "body" or "extra"
     public Vector3[] Rest = Array.Empty<Vector3>();    // as stored
     public Vector3[] Now = Array.Empty<Vector3>();     // with the pose and the sculpt, head upright
     public Vector3[] Normals = Array.Empty<Vector3>(); // of Now, smooth
@@ -168,15 +196,21 @@ public static class Bench
     /// so that the head stands as it rests.
     /// </summary>
     public static void Pose(List<BenchMesh> meshes, Dictionary<string, (Vector3 Position, Quaternion Rotation)> _rest, Dictionary<string, LiveBone> bones, bool still = false)
+        => PoseMeshes(meshes, _rest, bones, still, true, default);
+
+    internal static void PoseMeshes(List<BenchMesh> meshes,
+        IReadOnlyDictionary<string, (Vector3 Position, Quaternion Rotation)> _rest,
+        IReadOnlyDictionary<string, LiveBone> bones, bool still, bool alignHead, CancellationToken cancel)
     {
         // what the head itself does (nodding, turning with the body) is taken out again
         var upright = Matrix4x4.Identity;
-        if (bones.TryGetValue("j_kao", out var head) && _rest.TryGetValue("j_kao", out var headRest))
+        if (alignHead && bones.TryGetValue("j_kao", out var head) && _rest.TryGetValue("j_kao", out var headRest))
             upright = Matrix4x4.CreateTranslation(-head.Model) * Matrix4x4.CreateFromQuaternion(Quaternion.Inverse(head.ModelRotation))
               * Matrix4x4.CreateFromQuaternion(headRest.Rotation) * Matrix4x4.CreateTranslation(headRest.Position);
 
         foreach (var mesh in meshes)
         {
+            cancel.ThrowIfCancellationRequested();
             for (var b = 0; b < mesh.BoneNames.Length; ++b)
             {
                 var name = mesh.BoneNames[b];
@@ -213,13 +247,15 @@ public static class Bench
                     if (w <= 0)
                         continue;
                     var b = mesh.BoneIndices[v * slots + k];
-                    if (b >= mesh.Moves.Length)
+                    if (b >= mesh.Moves.Length || (!alignHead && !mesh.Known[b]))
                         continue;
                     sum += Vector3.Transform(p, mesh.Moves[b]) * w;
                     total += w;
                 }
 
-                mesh.Now[v] = total > 1e-4f ? sum / total : p;
+                // In the full figure, an unsupported joint should never tether
+                // cloth to the bind pose. Match the live picker's coverage limit.
+                mesh.Now[v] = !alignHead && total < .75f ? new Vector3(float.NaN) : total > 1e-4f ? sum / total : p;
             }
 
             // smooth normals of the moved mesh
@@ -229,6 +265,7 @@ public static class Bench
             {
                 int a = tris[t], b = tris[t + 1], c = tris[t + 2];
                 var n = Vector3.Cross(mesh.Now[b] - mesh.Now[a], mesh.Now[c] - mesh.Now[a]);
+                if (!alignHead && !float.IsFinite(n.LengthSquared())) continue;
                 mesh.Normals[a] += n;
                 mesh.Normals[b] += n;
                 mesh.Normals[c] += n;
@@ -268,17 +305,31 @@ public sealed class BenchView
     private float[] _key = Array.Empty<float>();
     private int[] _offsets = Array.Empty<int>();
     private List<BenchMesh> _meshes = new();
+    private Quaternion _view;
+    [Flags]
+    private enum Tint : byte { None = 0, Hover = 1, Selected = 2, Edited = 4 }
+    // Skin indices are bytes. Reuse this palette across meshes and frames.
+    private readonly Tint[] _tints = new Tint[byte.MaxValue + 1];
 
-    private static readonly Vector3 Light = Vector3.Normalize(new Vector3(-0.4f, 0.55f, 0.75f));
+    internal StudioLighting Lighting { get; set; } = StudioLighting.Soft;
+    internal float HighlightOpacity { get; set; } = .85f;
 
     /// <summary>
     /// <paramref name="view"/> turns the head (x right, y up, z towards you); <paramref name="zoom"/> is pixels per
-    /// metre. The area the lit part moves is coloured strongly, the held part's faintly, changed parts get a shimmer.
+    /// metre. Hover lights the full feature, the selected feature is tinted faintly and edited bones get a shimmer.
     /// </summary>
     public void Project(List<BenchMesh> meshes, Vector3 centre, Quaternion view, Vector2 origin, float zoom, string? lit, string? held,
         Func<string, bool> isChanged, Vector3 accent, Vector3 good)
     {
+        ProjectGeometry(meshes, centre, view, origin, zoom);
+        Shade(lit, held, isChanged, accent, good);
+    }
+
+    // Picking must see this frame's geometry before we shade this frame's hover.
+    internal void ProjectGeometry(List<BenchMesh> meshes, Vector3 centre, Quaternion view, Vector2 origin, float zoom)
+    {
         _meshes = meshes;
+        _view = view;
         var points = meshes.Sum(m => m.Now.Length);
         var corners = meshes.Sum(m => m.Triangles.Length);
         if (Screen.Length < points)
@@ -304,55 +355,14 @@ public sealed class BenchView
         {
             var mesh = meshes[mi];
             _offsets[mi] = at;
-            var clay = mesh.Kind == "hair" ? new Vector3(0.44f, 0.41f, 0.42f) : new Vector3(0.82f, 0.75f, 0.71f);
-            var litSlot = lit is null ? -1 : Array.IndexOf(mesh.BoneNames, lit);
-            var heldSlot = held is null ? -1 : Array.IndexOf(mesh.BoneNames, held);
-            var changed = new bool[mesh.BoneNames.Length];
-            var any = false;
-            for (var b = 0; b < changed.Length; ++b)
-                if (mesh.Known[b] && isChanged(mesh.BoneNames[b]))
-                    changed[b] = any = true;
-
-            var slots = mesh.Slots;
             for (var v = 0; v < mesh.Now.Length; ++v)
             {
                 var p = Vector3.Transform(mesh.Now[v] - centre, view);
                 Screen[at + v] = origin + new Vector2(p.X, -p.Y) * zoom;
                 Depth[at + v] = p.Z;
-
-                var n = Vector3.Transform(mesh.Normals[v], view);
-                var shade = 0.26f + 0.74f * MathF.Max(0f, Vector3.Dot(n, Light));
-                var colour = clay * shade;
-                if (litSlot >= 0 || heldSlot >= 0 || any)
-                {
-                    float wLit = 0, wHeld = 0, wChanged = 0;
-                    for (var k = 0; k < slots; ++k)
-                    {
-                        var w = mesh.Weights[v * slots + k];
-                        if (w <= 0)
-                            continue;
-                        var b = mesh.BoneIndices[v * slots + k];
-                        if (b == litSlot)
-                            wLit += w;
-                        else if (b == heldSlot)
-                            wHeld += w;
-                        if (b < changed.Length && changed[b])
-                            wChanged += w;
-                    }
-
-                    if (wChanged > 0)
-                        colour = Vector3.Lerp(colour, good * shade, MathF.Min(1f, wChanged) * 0.30f);
-                    if (wHeld > 0)
-                        colour = Vector3.Lerp(colour, accent * shade, MathF.Min(1f, wHeld) * 0.35f);
-                    if (wLit > 0)
-                        colour = Vector3.Lerp(colour, accent * (0.45f + 0.55f * shade), MathF.Min(1f, wLit * 1.15f) * 0.85f);
-                }
-
-                Colour[at + v] = 0xFF000000u | (uint)(Math.Clamp(colour.Z, 0, 1) * 255) << 16 | (uint)(Math.Clamp(colour.Y, 0, 1) * 255) << 8 | (uint)(Math.Clamp(colour.X, 0, 1) * 255);
             }
 
-            // A triangle faces you when its corners run anticlockwise as you see it; on a screen that counts y downwards
-            // that is a negative turn.
+            // Screen y increases downwards, so front-facing triangles have a negative turn.
             var tris = mesh.Triangles;
             for (var t = 0; t + 2 < tris.Length; t += 3)
             {
@@ -374,36 +384,147 @@ public sealed class BenchView
         Array.Sort(_key, Order, 0, TriCount);
     }
 
-    /// <summary> The point of the model under a place on screen: the nearest corner of the nearest triangle there. </summary>
-    public (BenchMesh Mesh, int Vertex)? Pick(Vector2 at)
+    internal void Shade(string? lit, string? held, Func<string, bool> isChanged, Vector3 accent, Vector3 good)
+    {
+        var hover = lit == null ? default : HighlightRegion.For(lit);
+        var selected = held == null ? default : HighlightRegion.For(held);
+        var hoverFeature = lit != null && hover.IsAnatomical;
+        var heldFeature = held != null && selected.IsAnatomical;
+        var keyLight = Vector3.Transform(Lighting.Key, Quaternion.Conjugate(_view));
+        for (var mi = 0; mi < _meshes.Count; ++mi)
+        {
+            var mesh = _meshes[mi];
+            var at = _offsets[mi];
+            var clay = mesh.Kind == "hair" ? new Vector3(0.44f, 0.41f, 0.42f) : new Vector3(0.82f, 0.75f, 0.71f);
+            int count = Math.Min(mesh.BoneNames.Length, _tints.Length);
+            bool any = false;
+            for (var b = 0; b < count && HighlightOpacity > 0; ++b)
+            {
+                var name = mesh.BoneNames[b];
+                var region = hoverFeature || heldFeature ? HighlightRegion.For(name) : default;
+                var tint = mesh.Known[b] && isChanged(name) ? Tint.Edited : Tint.None;
+                if (hoverFeature ? region == hover : name == lit)
+                    tint |= Tint.Hover;
+                else if (heldFeature ? region == selected : name == held)
+                    tint |= Tint.Selected;
+                _tints[b] = tint;
+                any |= tint != Tint.None;
+            }
+
+            var slots = mesh.Slots;
+            for (var v = 0; v < mesh.Now.Length; ++v)
+            {
+                var shade = Lighting.Shade(Vector3.Dot(mesh.Normals[v], keyLight));
+                var colour = clay * shade;
+                if (any)
+                {
+                    float wLit = 0, wHeld = 0, wChanged = 0;
+                    for (var k = 0; k < slots; ++k)
+                    {
+                        var w = mesh.Weights[v * slots + k];
+                        if (w <= 0)
+                            continue;
+                        var b = mesh.BoneIndices[v * slots + k];
+                        if (b >= count) continue;
+                        var tint = _tints[b];
+                        if ((tint & Tint.Hover) != 0)
+                            wLit += w;
+                        else if ((tint & Tint.Selected) != 0)
+                            wHeld += w;
+                        if ((tint & Tint.Edited) != 0)
+                            wChanged += w;
+                    }
+
+                    // Sum the actual influences first. This makes the tint continuous
+                    // where control passes between two bones of the same feature.
+                    if (wChanged > 0)
+                        colour = Vector3.Lerp(colour, good * shade, MathF.Min(1f, wChanged) * .35f * HighlightOpacity);
+                    if (wHeld > 0)
+                    {
+                        float strength = heldFeature ? selected.Strength(wHeld) : MathF.Min(1f, wHeld);
+                        colour = Vector3.Lerp(colour, accent * shade, strength * .4f * HighlightOpacity);
+                    }
+                    if (wLit > 0)
+                    {
+                        float strength = hoverFeature ? hover.Strength(wLit) : MathF.Min(1f, wLit * 1.15f);
+                        colour = Vector3.Lerp(colour, accent * (0.45f + 0.55f * shade), strength * HighlightOpacity);
+                    }
+                }
+
+                Colour[at + v] = 0xFF000000u | (uint)(Math.Clamp(colour.Z, 0, 1) * 255) << 16 | (uint)(Math.Clamp(colour.Y, 0, 1) * 255) << 8 | (uint)(Math.Clamp(colour.X, 0, 1) * 255);
+            }
+        }
+    }
+
+    private readonly record struct SurfacePoint(int Mesh, int A, int B, int C, Vector3 Weights);
+
+    // This view is orthographic. Barycentric interpolation in the canvas gives
+    // the same weighting as the gradient drawn between the three vertices.
+    private SurfacePoint? PickSurface(Vector2 at)
     {
         for (var i = TriCount - 1; i >= 0; --i)
         {
             var t = Order[i];
             int a = Tri[t * 3], b = Tri[t * 3 + 1], c = Tri[t * 3 + 2];
-            if (!Inside(at, Screen[a], Screen[b], Screen[c]))
-                continue;
-            var corner = a;
-            if (Vector2.DistanceSquared(at, Screen[b]) < Vector2.DistanceSquared(at, Screen[corner]))
-                corner = b;
-            if (Vector2.DistanceSquared(at, Screen[c]) < Vector2.DistanceSquared(at, Screen[corner]))
-                corner = c;
+            Vector2 ab = Screen[b] - Screen[a], ac = Screen[c] - Screen[a], ap = at - Screen[a];
+            float area = ab.X * ac.Y - ab.Y * ac.X;
+            if (!(area < -1e-8f)) continue;
+            float wb = (ap.X * ac.Y - ap.Y * ac.X) / area;
+            float wc = (ab.X * ap.Y - ab.Y * ap.X) / area;
+            float wa = 1 - wb - wc;
+            if (!(wa >= -1e-6f && wb >= -1e-6f && wc >= -1e-6f)) continue;
             var mi = _meshes.Count - 1;
-            while (mi > 0 && _offsets[mi] > corner)
+            while (mi > 0 && _offsets[mi] > a)
                 mi--;
-            return (_meshes[mi], corner - _offsets[mi]);
+            return new(mi, a, b, c, new(wa, wb, wc));
         }
 
         return null;
     }
 
-    private static bool Inside(Vector2 p, Vector2 a, Vector2 b, Vector2 c)
+    /// <summary>Nearest vertex for callers that need a discrete mesh index.</summary>
+    public (BenchMesh Mesh, int Vertex)? Pick(Vector2 at)
     {
-        var d1 = (p.X - b.X) * (a.Y - b.Y) - (a.X - b.X) * (p.Y - b.Y);
-        var d2 = (p.X - c.X) * (b.Y - c.Y) - (b.X - c.X) * (p.Y - c.Y);
-        var d3 = (p.X - a.X) * (c.Y - a.Y) - (c.X - a.X) * (p.Y - a.Y);
-        var negative = d1 < 0 || d2 < 0 || d3 < 0;
-        var positive = d1 > 0 || d2 > 0 || d3 > 0;
-        return !(negative && positive);
+        if (PickSurface(at) is not { } spot) return null;
+        var corner = spot.A;
+        if (Vector2.DistanceSquared(at, Screen[spot.B]) < Vector2.DistanceSquared(at, Screen[corner]))
+            corner = spot.B;
+        if (Vector2.DistanceSquared(at, Screen[spot.C]) < Vector2.DistanceSquared(at, Screen[corner]))
+            corner = spot.C;
+        return (_meshes[spot.Mesh], corner - _offsets[spot.Mesh]);
+    }
+
+    internal static bool IsSupport(string name) => name is "j_kao" or "j_kubi" or "j_f_face" or "j_sebo_c" or "n_hara" or "n_root";
+
+    /// <summary>Interpolate all contributors at the exact grab position before applying the visibility threshold.</summary>
+    internal void PickParts(Vector2 at, List<(string Bone, float Weight)> parts)
+    {
+        parts.Clear();
+        if (PickSurface(at) is not { } spot) return;
+        var mesh = _meshes[spot.Mesh];
+        void Add(int index, float blend)
+        {
+            if (blend <= 0) return;
+            int offset = (index - _offsets[spot.Mesh]) * mesh.Slots;
+            for (int k = 0; k < mesh.Slots; k++)
+            {
+                var b = mesh.BoneIndices[offset + k];
+                var w = mesh.Weights[offset + k] * blend;
+                if (!(w > 0) || b >= mesh.Known.Length || !mesh.Known[b]) continue;
+                var name = mesh.BoneNames[b];
+                int i = 0;
+                while (i < parts.Count && parts[i].Bone != name) i++;
+                if (i == parts.Count) parts.Add((name, w));
+                else parts[i] = (name, parts[i].Weight + w);
+            }
+        }
+        Add(spot.A, spot.Weights.X);
+        Add(spot.B, spot.Weights.Y);
+        Add(spot.C, spot.Weights.Z);
+        parts.RemoveAll(static p => p.Weight < .06f);
+        if (parts.Exists(static p => !IsSupport(p.Bone)))
+            parts.RemoveAll(static p => IsSupport(p.Bone));
+        parts.Sort(static (a, b) => a.Weight == b.Weight
+            ? string.CompareOrdinal(a.Bone, b.Bone) : b.Weight.CompareTo(a.Weight));
     }
 }

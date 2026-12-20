@@ -25,6 +25,7 @@ internal readonly struct SurfaceFilter(ModeSettings settings)
 internal static class SurfaceTargets
 {
     internal const float MinWeight = .03f;
+    private const float DepthPenalty = .025f;
 
     internal static List<SurfaceTarget> Rank(IReadOnlyList<SurfaceHit> hits, SurfaceRay ray, Vector3 forward,
         IReadOnlyDictionary<string, LiveBone> pose, IReadOnlyDictionary<string, Vector3> skin, ModeSettings settings)
@@ -43,21 +44,35 @@ internal static class SurfaceTargets
             var contact = first;
             float obstruction = float.PositiveInfinity;
             bool weighted = false;
-            foreach (var hit in hits)
+            for (var i = 0; i < hits.Count; i++)
             {
+                var hit = hits[i];
                 if (hit.Distance - first.Distance > span * 1.5f) break;
                 if (!IsHeadLayer(hit)) { obstruction = hit.Distance; break; }
+                if (i + 1 < hits.Count && IsFaceAttachment(hit, hits[i + 1], direction, span, skin))
+                    hit = hits[i + 1];
                 float best = -1;
                 foreach (var w in hit.Weights)
                 {
                     if (w.Weight < MinWeight || !AnatomyGroups.IsFeature(w.Name)) continue;
                     weighted = true;
                     if (!filter.Allows(w.Name) || !pose.ContainsKey(w.Name)) continue;
-                    // At seams, use the actual posed landmark to distinguish near-equal
-                    // weights (the two sides of the lower lip, or a lip and the jaw).
                     float score = w.Weight;
                     if (skin.TryGetValue(w.Name, out var spot))
-                        score += .18f * MathF.Max(0, 1 - Vector3.Distance(spot, hit.Position) / (.2f * span));
+                    {
+                        // At an oblique angle the skin may lie a few mm in front of
+                        // the control. Prefer alignment with the cursor, retaining
+                        // a smaller depth penalty for occluded controls.
+                        var offset = spot - hit.Position;
+                        var depth = Vector3.Dot(offset, direction);
+                        var distance = MathF.Sqrt((offset - depth * direction).LengthSquared() + DepthPenalty * depth * depth);
+                        // Some lip pairs are almost coincident. Scale their bonus
+                        // to their own spacing instead of the full face width.
+                        var reach = .2f * span;
+                        if (SculptBones.MirrorOf(w.Name) is { } twin && skin.TryGetValue(twin, out var other))
+                            reach = Math.Clamp(Vector3.Distance(spot, other), .03f * span, reach);
+                        score += .18f * MathF.Max(0, 1 - distance / reach);
+                    }
                     if (score > best)
                     {
                         choices.Insert(0, new(w.Name, hit));
@@ -71,6 +86,8 @@ internal static class SurfaceTargets
                 if (hit.Part == "face" && AnatomyGroups.IsHeadRoot(hit.Primary))
                 {
                     contact = hit;
+                    if (i + 1 < hits.Count && !IsHeadLayer(hits[i + 1]))
+                        obstruction = hits[i + 1].Distance;
                     break;
                 }
             }
@@ -99,6 +116,26 @@ internal static class SurfaceTargets
         || AnatomyGroups.IsFeature(hit.Primary) || SculptBones.Info(hit.Primary)?.Family is "Hair" or "Hat"
         || hit.Part == "face" && hit.Primary == "n_root";
 
+    // A modded face file can include a rigid attachment well in front of
+    // the skin. Only look at its immediate neighbour. Require a clear gap,
+    // a dominant facial weight and a matching posed landmark on the ray.
+    private static bool IsFaceAttachment(SurfaceHit cover, SurfaceHit next, Vector3 direction, float span,
+        IReadOnlyDictionary<string, Vector3> skin)
+    {
+        if (cover.Part != "face" || next.Part != "face" ||
+            !AnatomyGroups.IsHeadRoot(cover.Primary) || cover.Weights[0].Weight < .99f ||
+            next.Weights[0].Weight < .5f || !AnatomyGroups.IsFeature(next.Primary) ||
+            !skin.TryGetValue(next.Primary, out var point)) return false;
+        var gap = next.Distance - cover.Distance;
+        if (gap < span * .5f || gap > span * 2) return false;
+        var delta = point - next.Position;
+        var depth = Vector3.Dot(delta, direction);
+        // Within one mesh, preserve the normal rigid-skin fallback unless the
+        // landmark is too far behind the cover for that fallback to reach it.
+        if (cover.Mesh == next.Mesh && gap + depth <= 1.5f * span) return false;
+        return MathF.Abs(depth) <= .65f * span && (delta - depth * direction).LengthSquared() <= .15f * .15f * span * span;
+    }
+
     private static float EyeSpacing(IReadOnlyDictionary<string, LiveBone> pose, IReadOnlyDictionary<string, Vector3> skin)
     {
         foreach (var (left, right) in EyePairs)
@@ -110,7 +147,7 @@ internal static class SurfaceTargets
         return .06f;
     }
 
-    private static readonly (string Left, string Right)[] EyePairs =
+    internal static readonly (string Left, string Right)[] EyePairs =
         [("j_f_eyepuru_l", "j_f_eyepuru_r"), ("j_f_eye_l", "j_f_eye_r"), ("j_f_mab_l", "j_f_mab_r")];
 
     // Rigid face meshes have no useful secondary weights. Measure from the real
@@ -138,7 +175,7 @@ internal static class SurfaceTargets
             float d = (delta - depth * direction).LengthSquared();
             if (!(d < reach * reach * span * span)) continue;
             // Keep the near side in a profile view when two landmarks project together.
-            float cost = d + .025f * (depth - surface.Distance) * (depth - surface.Distance);
+            float cost = d + DepthPenalty * (depth - surface.Distance) * (depth - surface.Distance);
             if (cost < score) { score = cost; best = bone.Name; }
         }
         return best;

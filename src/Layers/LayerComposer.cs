@@ -49,7 +49,7 @@ internal static class LayerComposer
 
     /// <summary>Compose sparse changes without normalizing or overwriting untouched Customize+ fields.</summary>
     internal static JObject Compose(JObject baseline, IEnumerable<EditLayer> layers, Func<EditLayer, JObject> evaluate,
-        Func<string, bool> supported, bool natural)
+        Func<string, bool> supported, bool natural, Action<string, TransformValue>? beforeLimits = null)
     {
         var result = (JObject)baseline.DeepClone();
         var changed = new HashSet<string>(StringComparer.Ordinal);
@@ -83,6 +83,7 @@ internal static class LayerComposer
         {
             var original = TransformValue.Read(baseline[name]);
             var value = TransformValue.Read(result[name]);
+            beforeLimits?.Invoke(name, value);
             if (natural) value = ConstraintService.Limit(name, original, value);
             ConstraintService.Safe(original, value).Write(result, name);
             if (children.Contains(name))

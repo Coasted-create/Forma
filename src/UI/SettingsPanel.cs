@@ -41,6 +41,9 @@ public sealed partial class SculptWindow
     }
     private void SettingsPanel(Dictionary<string, LiveBone> bones, float s)
     {
+        if (AssistantSetup(s)) return;
+        ChatSettings(s);
+        StyleAndProtection();
         if (ImGui.CollapsingHeader(Loc.T("Shortcuts"), _binding != null ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None))
             BindingsPanel(s);
         else _binding = null;
@@ -53,6 +56,7 @@ public sealed partial class SculptWindow
             if (ImGui.IsItemDeactivatedAfterEdit()) _plugin.SaveConfig();
             ImGui.SameLine();
             if (ImGui.SmallButton(Loc.T("Default") + "##color")) { Config.Accent = new(.36f, .84f, .78f); _plugin.SaveConfig(); }
+            Number(Loc.T("Highlight opacity"), Config.HighlightOpacity * 100, 0, 100, "%.0f %%", v => Config.HighlightOpacity = v / 100);
             Check(Loc.T("Compact navigation"), Config.CompactNavigation, v => Config.CompactNavigation = v);
             Check(Loc.T("Show hints"), Config.ShowHints, v => Config.ShowHints = v);
             Check(Loc.T("Camera controls in tools"), Config.AlwaysShowCamera, v => Config.AlwaysShowCamera = v);
@@ -117,15 +121,27 @@ public sealed partial class SculptWindow
     }
     private void CameraPanel(Dictionary<string, LiveBone> bones, float s)
     {
+        DrawBodyStudioButton();
+        var faceButton = _benchOpen ? Loc.T("Close face studio") : Loc.T("Open face studio");
+        if (ImGui.GetItemRectSize().X + ImGui.CalcTextSize(faceButton).X + 42 * s < ImGui.GetContentRegionAvail().X) ImGui.SameLine();
+        if (ImGui.Button(faceButton))
+        {
+            if (_benchOpen) CloseWorkbench(); else _benchOpen = true;
+        }
+        if (_bench is { Problem.Length: > 0 }) Wrapped(Theme.Warn, _bench.Problem);
+        if (_bench is { Ready: true } && Config.TestLine) Wrapped(Theme.Faint, _bench.Info);
+        ReferencePanel(s);
+        ReviewPanel();
         if (_plugin.OtherPoseTools && !_plugin.AllowVisualsOnce)
         {
             Wrapped(Theme.Warn, Loc.T("Brio or Ktisis detected. Only enable camera and freeze here if those tools are idle."));
             if (ImGui.Button(Loc.T("Use Forma controls this session"))) _plugin.AllowVisualsOnce = true;
         }
+        DrawCammy();
         ImGui.BeginDisabled(!_plugin.VisualToolsAllowed);
         if (_plugin.VisualToolsAllowed)
         {
-            DrawCameraControls(bones, s);
+            if (_plugin.CameraAllowed) DrawCameraControls(bones, s);
             Icons.Section(Loc.T("Animation"));
             ImGui.BeginDisabled(!_plugin.AnimationAllowed);
             Check(Loc.T("Freeze"), Sculptor.Frozen, v => Sculptor.Frozen = v);
@@ -135,12 +151,5 @@ public sealed partial class SculptWindow
             if (ImGui.CollapsingHeader(Loc.T("Check with an expression"))) DrawExpressions();
         }
         ImGui.EndDisabled();
-        Icons.Section(Loc.T("Workbench"));
-        if (ImGui.Button(_benchOpen ? Loc.T("Close head view") : Loc.T("Open head view")))
-        {
-            if (_benchOpen) CloseWorkbench(); else _benchOpen = true;
-        }
-        if (_bench is { Problem.Length: > 0 }) Wrapped(Theme.Warn, _bench.Problem);
-        if (_bench is { Ready: true } && Config.TestLine) Wrapped(Theme.Faint, _bench.Info);
     }
 }

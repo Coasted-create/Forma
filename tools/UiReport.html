@@ -85,7 +85,10 @@ const views=[
 ['Variations','Varianten','Probiere Formvarianten, gezielte Seitenkorrekturen oder eine eigene Mischebene aus.'],
 ['History','Verlauf','Wähle einen Schritt oder einen früheren Sicherungsstand aus.'],
 ['Camera','Kamera','Die Testumgebung stellt keine echte Spielanimation bereit. Die Sperre der Bewegungssteuerung ist hier beabsichtigt.'],
-['Settings','Einstellungen','Passe Bedienung und Farbgebung an. Weiter unten im Fenster stehen die Angaben zur Modellkompatibilität und Laufzeit.']
+['Settings','Einstellungen','Passe Bedienung und Farbgebung an. Weiter unten im Fenster stehen die Angaben zur Modellkompatibilität und Laufzeit.'],
+...['Codex','ClaudeCode','ClaudeDesktop'].flatMap((key,i)=>['Schnellstart','Nach dem Einrichten','Manuelle Einrichtung'].map((step,j)=>
+  ['Assistant-'+key+'-'+(j+1), ['Codex','Claude Code','Claude Desktop'][i]+' · '+(j+1),
+   step+' · Simulierte Einrichtung mit Beispielpfaden. Die Vorschau erstellt keine Dateien und gewährt keinen Zugriff.']))
 ];
 let current=2;
 const controls=[];

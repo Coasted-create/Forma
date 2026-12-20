@@ -7,6 +7,8 @@ namespace Forma;
 public sealed class EditLayer
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public Guid? VariantGroup { get; set; }
     public string Name { get; set; } = "Layer";
     public bool Visible { get; set; } = true;
     public bool Locked { get; set; }

@@ -223,7 +223,7 @@ public sealed partial class Sculptor
             return;
         }
         var start = Stopwatch.GetTimestamp();
-        var bones = _compare != null ? Compose(DocumentOf(_compare)) : Compose();
+        var bones = _compare != null ? ComparisonOutput(_compare) : Compose();
         if (!Send(bones)) { Pause(); return; }
         SendMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
     }
@@ -271,6 +271,8 @@ public sealed partial class Sculptor
     }
     public void Stop(bool allowWear = true)
     {
+        DisableChat();
+        ChatFailed = false;
         if (!Active) return;
         Active = false;
         try

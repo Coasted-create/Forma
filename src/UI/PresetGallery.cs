@@ -9,6 +9,76 @@ public sealed partial class SculptWindow
     private string _galleryFilter = "", _rename = "", _category = "", _tags = "";
     private Guid? _gallerySelection;
     private bool _favShapes, _focusSave;
+    private string _saveArea = "", _mixArea = "eyes";
+    private float _mixPercent = 65;
+    private SculptShape? _compareVersion;
+    private (string A, string B, string[] Names)? _changeCache;
+    private static string AreaTitle(string key) => key switch
+    {
+        "" => Loc.T("Whole character"), "facial" => Loc.T("Facial features"), _ => GroupLabel(key)
+    };
+    private static void PickArea(string label, ref string area, bool whole)
+    {
+        ImGui.SetNextItemWidth(Math.Max(100 * Theme.S, ImGui.GetContentRegionAvail().X * .54f));
+        if (!ImGui.BeginCombo(label, AreaTitle(area))) return;
+        if (whole && ImGui.Selectable(AreaTitle(""), area == "")) area = "";
+        foreach (var key in FeatureLibrary.Areas)
+            if (ImGui.Selectable(AreaTitle(key), area == key)) area = key;
+        ImGui.EndCombo();
+    }
+
+    private void MixPanel(SculptShape source, float s)
+    {
+        if (!ImGui.TreeNode(Loc.T("Mix a feature"))) return;
+        if (source.Feature == null) PickArea(Loc.T("Area to mix"), ref _mixArea, false);
+        else ImGui.TextColored(Theme.Accent, AreaTitle(source.Feature));
+        ImGui.SetNextItemWidth(174 * s);
+        ImGui.SliderFloat(Loc.T("Amount"), ref _mixPercent, 1, 100, "%.0f %%", ImGuiSliderFlags.AlwaysClamp);
+        Wrapped(Theme.Muted, Loc.T("Blend only saved controls into a new layer. Protected features stay unchanged."));
+        ImGui.BeginDisabled(_hideDots || !float.IsFinite(_mixPercent));
+        if (ImGui.Button(Loc.T("Mix into new layer")))
+        {
+            _message = "";
+            Sculptor.MixFeature(source, source.Feature ?? _mixArea, _mixPercent / 100);
+        }
+        ImGui.EndDisabled();
+        ImGui.TreePop();
+    }
+
+    private void VersionComparison(SculptShape shape, float s)
+    {
+        if (shape.Versions.Count == 0) return;
+        if (!ImGui.TreeNode(Loc.T("Compare versions"))) return;
+        foreach (var saved in shape.Versions)
+        {
+            if (!ImGui.TreeNode($"v{saved.Revision}  ·  {saved.Utc.ToLocalTime():g}##old{saved.Revision}")) continue;
+            var old = FeatureLibrary.Older(shape, saved);
+            foreach (var item in new[] { old, shape })
+            {
+                if (item == shape) ImGui.SameLine();
+                ImGui.BeginGroup();
+                ImGui.TextUnformatted("v" + item.Revision);
+                if (_plugin.Pictures.Get(item) is { } img) ImGui.Image(img.Handle, new Vector2(102 * s));
+                else ImGui.TextDisabled(Loc.T("No picture"));
+                ImGui.EndGroup();
+            }
+            if (_changeCache is not { } pair || pair.A != old.Output || pair.B != shape.Output)
+                _changeCache = (old.Output, shape.Output, FeatureLibrary.Changes(old.Output, shape.Output));
+            var names = _changeCache.Value.Names;
+            Wrapped(Theme.Muted, Loc.F("{0} changed controls", names.Length) + "  " +
+                string.Join(", ", names.Select(GroupOf).Distinct().Select(GroupLabel)));
+            if (ImGui.SmallButton(Loc.T("Use older version for A/B")))
+            {
+                old.Name = Short(old.Name, 47) + " · v" + old.Revision;
+                _compareVersion = old;
+            }
+            if (_compareVersion?.Output == old.Output)
+                Wrapped(Theme.Accent, Loc.T("Hold A/B to compare with the current preview."));
+            MixPanel(old, s);
+            ImGui.TreePop();
+        }
+        ImGui.TreePop();
+    }
     private void OpenSave()
     {
         Go(Panel.Presets);
@@ -43,7 +113,9 @@ public sealed partial class SculptWindow
     }
     private void SaveNew()
     {
-        if (Sculptor.Save(_shapeName) is not { } shape) return;
+        var shape = _saveArea == "" ? Sculptor.Save(_shapeName) : Sculptor.SaveFeature(_shapeName, _saveArea);
+        if (shape == null) { _message = ""; return; }
+        _message = "";
         ShowShape(shape);
         Capture(shape);
         _shapeName = "";
@@ -54,6 +126,8 @@ public sealed partial class SculptWindow
     {
         var library = Sculptor.Library;
         var shapes = library.Shapes;
+        PickArea(Loc.T("Save scope"), ref _saveArea, true);
+        if (_compareVersion != null && ImGui.SmallButton(Loc.T("Clear version comparison"))) _compareVersion = null;
         if (_focusSave)
         {
             ImGui.SetScrollY(0);
@@ -92,22 +166,36 @@ public sealed partial class SculptWindow
             return;
         }
         Theme.Divider();
-        ImGui.SetNextItemWidth(MathF.Max(100 * s, ImGui.GetContentRegionAvail().X - 54 * s));
+        ImGui.SetNextItemWidth(MathF.Max(100 * s, ImGui.GetContentRegionAvail().X - 94 * s));
         ImGui.InputTextWithHint("##gallerySearch", Loc.T("Name, category or tag"), ref _galleryFilter, 96);
         ImGui.SameLine();
         if (Icons.Button(FontAwesomeIcon.Star, "filterFavorites", _favShapes ? Theme.Gold : Theme.Faint)) _favShapes = !_favShapes;
         Tip(Loc.T("Favorites"));
+        ImGui.SameLine();
+        if (Icons.Button(FontAwesomeIcon.Images, "galleryGrid", Config.GalleryGrid ? Theme.Accent : Theme.Faint))
+        {
+            Config.GalleryGrid = !Config.GalleryGrid;
+            _plugin.SaveConfig();
+        }
+        Tip(Loc.T("Picture grid"));
         var shown = shapes.Where(x => (!_favShapes || x.Favorite) &&
-            (x.Name + " " + x.Category + " " + x.Tags).Contains(_galleryFilter, StringComparison.OrdinalIgnoreCase)).OrderByDescending(x => x.Favorite)
+            (x.Name + " " + x.Category + " " + x.Tags + " " + AreaTitle(x.Feature ?? "")).Contains(_galleryFilter, StringComparison.OrdinalIgnoreCase)).OrderByDescending(x => x.Favorite)
             .ThenByDescending(x => x.SavedUtc).ToArray();
         if (shown.Length == 0) Wrapped(Theme.Muted, Loc.T("No matching presets."));
-        ImGui.BeginChild("##gallery", new Vector2(0, MathF.Min(266, MathF.Max(70, shown.Length * 70)) * s), false);
+        var grid = Config.GalleryGrid;
+        var large = grid ? 204 : 70;
+        ImGui.BeginChild("##gallery", new Vector2(0, MathF.Min(266, MathF.Max(large, shown.Length * large)) * s), false);
+        float fullWidth = ImGui.GetContentRegionAvail().X;
+        int cols = grid ? Math.Max(2, (int)(fullWidth / (121 * s))) : 1;
+        float width = Math.Max(1, (fullWidth - (cols - 1) * 6 * s) / cols);
+        float edge = grid ? Math.Max(1, width - 8 * s) : 52 * s;
+        int cell = 0;
         foreach (var shape in shown)
         {
+            if (cell++ % cols != 0) ImGui.SameLine(0, 6 * s);
             ImGui.PushID(shape.Id.ToString("N"));
             var p = ImGui.GetCursorScreenPos();
-            var width = ImGui.GetContentRegionAvail().X;
-            var size = new Vector2(width, 60 * s);
+            var size = new Vector2(width, grid ? edge + 49 * s : 60 * s);
             var active = _gallerySelection == shape.Id;
             if (ImGui.InvisibleButton("##tile", size)) ShowShape(shape);
             if (!ImGui.IsItemVisible()) { ImGui.PopID(); continue; }
@@ -117,24 +205,27 @@ public sealed partial class SculptWindow
             var img = p + new Vector2(4 * s);
             if (_plugin.Pictures.Get(shape) is { } wrap)
             {
-                draw.AddImageRounded(wrap.Handle, img, img + new Vector2(52 * s), Vector2.Zero, Vector2.One, 0xFFFFFFFF, 6 * s);
-                if (ImGui.IsItemHovered() && ImGui.GetIO().MousePos.X < img.X + 52 * s)
+                draw.AddImageRounded(wrap.Handle, img, img + new Vector2(edge), Vector2.Zero, Vector2.One, 0xFFFFFFFF, 6 * s);
+                if (ImGui.IsItemHovered() && ImGui.GetIO().MousePos.X < img.X + edge)
                 {
                     ImGui.BeginTooltip();
                     ImGui.Image(wrap.Handle, new Vector2(220 * s));
+                    ImGui.TextUnformatted(shape.Name);
                     ImGui.EndTooltip();
                 }
             }
             else
             {
-                draw.AddCircleFilled(img + new Vector2(26 * s), 21 * s, Theme.U32(Theme.Accent, .13f));
-                Icons.Draw(draw, img + new Vector2(18, 18) * s, Theme.U32(Theme.Accent), shape.Document == "" ? FontAwesomeIcon.FileImport : FontAwesomeIcon.LayerGroup);
+                var middle = img + new Vector2(edge / 2);
+                draw.AddCircleFilled(middle, 21 * s, Theme.U32(Theme.Accent, .13f));
+                Icons.Draw(draw, middle - new Vector2(8 * s), Theme.U32(Theme.Accent), shape.Document == "" ? FontAwesomeIcon.FileImport : FontAwesomeIcon.LayerGroup);
             }
             draw.PushClipRect(p, p + size, true);
-            var title = (shape.Favorite ? "*  " : "") + shape.Name;
-            draw.AddText(p + new Vector2(66, 9) * s, Theme.U32(active ? Theme.Accent : Theme.Text), title);
+            var title = (shape.Favorite ? "*  " : "") + (shape.Feature == null ? "" : AreaTitle(shape.Feature) + " · ") + shape.Name;
+            var namePos = p + (grid ? new Vector2(7 * s, edge + 7 * s) : new Vector2(66, 9) * s);
+            draw.AddText(namePos, Theme.U32(active ? Theme.Accent : Theme.Text), title);
             var tag = (shape.Id == library.Compare ? "A/B  ·  " : "") + (shape.Id == library.Worn ? Loc.T("Worn") + "  ·  " : "");
-            draw.AddText(p + new Vector2(66, 32) * s, Theme.U32(Theme.Muted), tag + "v" + shape.Revision + "  ·  " + shape.SavedUtc.ToLocalTime().ToString("d") + "  " + shape.Category);
+            draw.AddText(namePos + new Vector2(0, grid ? 19 : 23) * s, Theme.U32(Theme.Muted), tag + "v" + shape.Revision + "  ·  " + shape.SavedUtc.ToLocalTime().ToString("d") + "  " + shape.Category);
             draw.PopClipRect();
             ImGui.PopID();
         }
@@ -149,19 +240,26 @@ public sealed partial class SculptWindow
             if (!Sculptor.TryStore(Sculptor.Store.Save)) selected.Favorite = !selected.Favorite;
         }
         ImGui.SameLine();
-        if (ImGui.Button(Loc.T("Load") + "##shape")) { _message = ""; Sculptor.Load(selected); }
-        Tip(Loc.T("Replace the editor layers. Undo brings them back."));
-        ImGui.SameLine();
-        if (ImGui.Button(Loc.T("Combine") + "##shape")) { _message = ""; Sculptor.Load(selected, true); }
-        Tip(Loc.T("Add its layers to the current document."));
+        if (selected.Feature == null)
+        {
+            if (ImGui.Button(Loc.T("Load") + "##shape")) { _message = ""; Sculptor.Load(selected); }
+            Tip(Loc.T("Replace the editor layers. Undo brings them back."));
+            ImGui.SameLine();
+            if (ImGui.Button(Loc.T("Combine") + "##shape")) { _message = ""; Sculptor.Load(selected, true); }
+            Tip(Loc.T("Add its layers to the current document."));
+        }
+        else if (ImGui.Button(Loc.T("Apply feature") + "##shape")) { _message = ""; Sculptor.Load(selected); }
         ImGui.SameLine();
         if (ImGui.Button((library.Compare == selected.Id ? "A/B ×" : "A/B") + "##choose"))
         {
             var old = library.Compare;
+            _compareVersion = null;
             library.Compare = old == selected.Id ? null : selected.Id;
             if (!Sculptor.TryStore(Sculptor.Store.Save)) library.Compare = old;
         }
         Tip(Loc.T("Choose this preset for the A/B button in the toolbar."));
+        MixPanel(selected, s);
+        VersionComparison(selected, s);
         var compatibility = Sculptor.Compatibility(selected);
         if (compatibility.MissingBones.Length > 0)
         {
@@ -178,6 +276,7 @@ public sealed partial class SculptWindow
         if (ImGui.SmallButton(Loc.T("Copy preset"))) Copy(() => Sculptor.ExportCode(selected));
         ImGui.SameLine();
         if (ImGui.SmallButton(Loc.T("Copy preset for Customize+"))) Copy(() => ShapeCodec.Template(selected.Name, ShapeCodec.ParseObject(selected.Output)));
+        DrawTemplateTransfer(selected, s);
         if (ImGui.TreeNode(Loc.T("Details and versions")))
         {
             ImGui.SetNextItemWidth(200 * s);
@@ -201,7 +300,7 @@ public sealed partial class SculptWindow
             foreach (var version in selected.Versions)
             {
                 if (ImGui.Selectable($"v{version.Revision}  ·  {version.Utc.ToLocalTime():g}   " + Loc.T("Load") + "##version" + version.Revision))
-                    Sculptor.Load(new SculptShape { Name = selected.Name, Document = version.Document, Output = version.Output });
+                    Sculptor.Load(FeatureLibrary.Older(selected, version));
                 Tip(Loc.T("Load this version into the editor. The saved version stays unchanged."));
             }
             if (ImGui.SmallButton(Loc.T("Delete preset"))) ImGui.OpenPopup("##removePreset");

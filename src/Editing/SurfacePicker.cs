@@ -14,7 +14,8 @@ internal sealed record SurfaceHit(float Distance, Vector3 Position, Vector3 Norm
     internal Vector2 Barycentric { get; init; }
 }
 
-internal readonly record struct SurfaceTint(Vector3 A, Vector3 B, Vector3 C, float Intensity);
+// The three values are skin influences at the corners, not flat face colours.
+internal readonly record struct SurfacePatch(Vector3 A, Vector3 B, Vector3 C, Vector3 Weights);
 
 /// <summary>
 /// A ray is expressed in posed character space, before the character's world transform.
@@ -22,7 +23,7 @@ internal readonly record struct SurfaceTint(Vector3 A, Vector3 B, Vector3 C, flo
 /// the union bounding box of the block transformed by its contributing joints. Only skin
 /// vertices of blocks intersected by the ray. No reading of the game's GPU buffers.
 /// </summary>
-internal sealed class SurfacePicker
+internal sealed partial class SurfacePicker
 {
     private readonly List<Skin> _meshes = [];
     public int Vertices { get; private set; }
@@ -34,7 +35,7 @@ internal sealed class SurfacePicker
     public const int MaxTriangles = 800_000;
     public int Skipped { get; private set; }
 
-    public bool Add(DecodedMesh mesh, string part)
+    public bool Add(DecodedMesh mesh, string part, int slot = -1)
     {
         if (mesh.VertexCount < 3 || mesh.Indices.Length < 3 || mesh.Indices.Length % 3 != 0 ||
             Vertices + mesh.VertexCount > MaxVertices || Triangles + mesh.Indices.Length / 3 > MaxTriangles ||
@@ -46,7 +47,7 @@ internal sealed class SurfacePicker
             Skipped++;
             return false;
         }
-        _meshes.Add(new Skin(mesh, part));
+        _meshes.Add(new Skin(mesh, part, slot));
         Vertices += mesh.VertexCount;
         Triangles += mesh.Indices.Length / 3;
         return true;
@@ -72,21 +73,22 @@ internal sealed class SurfacePicker
     }
 
     /// <summary>Bounded, connected, weight-aware surface highlight following the picked triangle even during a drag.</summary>
-    internal void Highlight(SurfaceHit hit, IReadOnlyDictionary<string, (Vector3 Position, Quaternion Rotation)> rest,
-        IReadOnlyDictionary<string, LiveBone> pose, IReadOnlyDictionary<string, float> brush, float radius, float hardness,
-        List<SurfaceTint> output)
+    internal Vector3? Highlight(SurfaceHit hit, IReadOnlyDictionary<string, (Vector3 Position, Quaternion Rotation)> rest,
+        IReadOnlyDictionary<string, LiveBone> pose, IReadOnlyDictionary<string, float> brush, float radius,
+        List<SurfacePatch> output)
     {
         output.Clear();
-        if (hit.Mesh < 0 || hit.Mesh >= _meshes.Count || radius <= 0 || !float.IsFinite(radius)) return;
+        if (hit.Mesh < 0 || hit.Mesh >= _meshes.Count || radius <= 0 || !float.IsFinite(radius)) return null;
         var mesh = _meshes[hit.Mesh];
         mesh.Pose(rest, pose);
-        mesh.Highlight(hit, brush, radius, hardness, output);
+        return mesh.Highlight(hit, brush, radius, output);
     }
 
     private readonly record struct Block(int Start, int End, Vector3 Centre, Vector3 Half, byte[] Bones);
-    private sealed class Skin
+    private sealed partial class Skin
     {
         private readonly string _part;
+        private readonly int _slot;
         private readonly Vector3[] _bind, _posed;
         private readonly ushort[] _indices;
         private readonly string[] _names;
@@ -103,10 +105,13 @@ internal sealed class SurfacePicker
         private int _revision = 1;
         public int Missing { get; private set; }
 
-        public Skin(DecodedMesh source, string part)
+        public Skin(DecodedMesh source, string part, int slot)
         {
             _part = part;
+            _slot = slot;
             _names = source.BoneNames;
+            _regions = Array.ConvertAll(_names, HighlightRegion.For);
+            _inRegion = new bool[_names.Length];
             _weights = source.Weights;
             _slots = _weights.Length / source.VertexCount;
             _bones = source.BoneIndices;
@@ -217,10 +222,10 @@ internal sealed class SurfacePicker
             return _posed[index] = total >= 0.75f ? p / total : new Vector3(float.NaN);
         }
 
-        private bool Overlaps(Block block, SurfaceRay ray)
+        private bool PosedBounds(Block block, out Vector3 min, out Vector3 max)
         {
-            var min = new Vector3(float.MaxValue);
-            var max = new Vector3(float.MinValue);
+            min = new Vector3(float.MaxValue);
+            max = new Vector3(float.MinValue);
             foreach (var b in block.Bones)
             {
                 if (!_known[b]) continue;
@@ -232,7 +237,12 @@ internal sealed class SurfacePicker
                 min = Vector3.Min(min, c - r);
                 max = Vector3.Max(max, c + r);
             }
-            if (min.X > max.X) return false;
+            return min.X <= max.X;
+        }
+
+        private bool Overlaps(Block block, SurfaceRay ray)
+        {
+            if (!PosedBounds(block, out var min, out var max)) return false;
             float near = 0, far = float.MaxValue;
             for (var k = 0; k < 3; k++)
             {
@@ -252,14 +262,26 @@ internal sealed class SurfacePicker
             return true;
         }
 
-        public void Highlight(SurfaceHit hit, IReadOnlyDictionary<string, float> brush, float radius, float hardness, List<SurfaceTint> output)
+        public Vector3? Highlight(SurfaceHit hit, IReadOnlyDictionary<string, float> brush, float radius, List<SurfacePatch> output)
         {
             int index = hit.Triangle;
-            if (index < 0 || index + 2 >= _indices.Length || index % 3 != 0) return;
+            if (index < 0 || index > _indices.Length - 3 || index % 3 != 0) return null;
             Vector3 Vertex(int corner) => Point(_indices[corner]);
+            float InfluenceAt(int corner)
+            {
+                var vertex = _indices[corner];
+                float influence = 0;
+                for (int j = vertex * _slots; j < (vertex + 1) * _slots; j++)
+                {
+                    var id = _bones[j];
+                    if (id < _names.Length && _known[id] && _weights[j] > 0)
+                        influence += _weights[j] * brush.GetValueOrDefault(_names[id]);
+                }
+                return Math.Clamp(influence, 0, 1);
+            }
             var center = Vertex(index) * (1 - hit.Barycentric.X - hit.Barycentric.Y) +
                 Vertex(index + 1) * hit.Barycentric.X + Vertex(index + 2) * hit.Barycentric.Y;
-            if (!float.IsFinite(center.LengthSquared())) return;
+            if (!float.IsFinite(center.LengthSquared())) return null;
             var front = Vector3.Normalize(Vector3.Cross(Vertex(index + 1) - Vertex(index), Vertex(index + 2) - Vertex(index)));
             _queue.Clear();
             _visited.Clear();
@@ -272,29 +294,15 @@ internal sealed class SurfacePicker
                 var c = Vertex(i + 2);
                 var normal = Vector3.Cross(b - a, c - a);
                 if (!(Vector3.Dot(normal, front) > normal.Length() * .15f)) continue;
-                float d = i == index ? 0 : Vector3.Distance((a + b + c) / 3, center);
-                float fade = BrushEngine.Falloff(d, radius, hardness);
-                if (!(fade > .01f)) continue;
-                // A single large card must never tint half the face. The cursor halo
-                // remains visible even when the mesh is too coarse for a local patch.
-                float limit = 4 * radius * radius;
-                if (Vector3.DistanceSquared(a, center) > limit || Vector3.DistanceSquared(b, center) > limit ||
-                    Vector3.DistanceSquared(c, center) > limit) continue;
-                float influence = 0;
-                for (int k = i; k < i + 3; k++)
-                {
-                    int vertex = _indices[k];
-                    for (int j = vertex * _slots; j < (vertex + 1) * _slots; j++)
-                    {
-                        var id = _bones[j];
-                        if (id < _names.Length && _known[id] && _weights[j] > 0)
-                            influence += _weights[j] * brush.GetValueOrDefault(_names[id]);
-                    }
-                }
-                influence = Math.Min(1, influence / 3);
-                if (i == index) influence = Math.Max(.65f, influence);
-                if (!(influence > .025f)) continue;
-                output.Add(new(a, b, c, fade * influence));
+                // Include partially covered faces. The smooth mask clips the actual samples
+                // to the radius, so movement across an edge never switches a whole face on.
+                var distances = new Vector3(Vector3.DistanceSquared(a, center), Vector3.DistanceSquared(b, center),
+                    Vector3.DistanceSquared(c, center));
+                if (Math.Max(distances.X, Math.Max(distances.Y, distances.Z)) > 4 * radius * radius) continue;
+                if (i != index && Math.Min(distances.X, Math.Min(distances.Y, distances.Z)) > radius * radius) continue;
+                var weights = new Vector3(InfluenceAt(i), InfluenceAt(i + 1), InfluenceAt(i + 2));
+                if (weights.LengthSquared() < .000001f) continue;
+                output.Add(new(a, b, c, weights));
                 for (int k = i; k < i + 3; k++)
                 {
                     int links = 0;
@@ -305,6 +313,7 @@ internal sealed class SurfacePicker
                     }
                 }
             }
+            return center;
         }
 
         public int Intersect(SurfaceRay ray, Dictionary<(int Mesh, string Primary, string? Detail), SurfaceHit> hits, int meshIndex)

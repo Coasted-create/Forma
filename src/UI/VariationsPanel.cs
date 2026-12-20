@@ -326,20 +326,22 @@ public sealed partial class SculptWindow
         var any = 0;
         foreach (var bone in bones.Values)
         {
-            if (!IsFace(bone.Name) || !_viewport.WorldToScreen(bone.World, out var at))
-                continue;
+            if (shape.Feature is { } area ? !FeatureLibrary.Matches(area, bone.Name) : !IsFace(bone.Name)) continue;
+            if (!_viewport.WorldToScreen(AtSkin(bone).World, out var at)) continue;
             at -= viewport.Pos;
             min = Vector2.Min(min, at);
             max = Vector2.Max(max, at);
             any++;
         }
 
-        if (any < 4)
-            return; // the face is not on screen: no picture this time
+        if (any < (shape.Feature == null ? 4 : 2)) return;
 
         // a square, a good deal larger than the dots span (they sit between brows and chin; hair and ears want room)
-        var centre = (min + max) / 2 - new Vector2(0, (max.Y - min.Y) * 0.25f);
-        var half = MathF.Max(max.X - min.X, max.Y - min.Y) * 1.15f;
+        var centre = (min + max) / 2;
+        if (shape.Feature == null) centre.Y -= (max.Y - min.Y) * .25f;
+        var half = MathF.Max(18, MathF.Max(max.X - min.X, max.Y - min.Y) * (shape.Feature == null ? 1.15f : .76f));
+        if (shape.Feature != null && (centre.X < half || centre.Y < half ||
+            centre.X + half > viewport.Size.X || centre.Y + half > viewport.Size.Y)) return;
         _plugin.Pictures.Take(shape, viewport.ID, viewport.Size, centre - new Vector2(half), centre + new Vector2(half));
     }
 

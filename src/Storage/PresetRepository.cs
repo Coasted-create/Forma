@@ -11,6 +11,8 @@ public sealed class SculptShape
     public string Output { get; set; } = "{}";
     public string Document { get; set; } = "";
     public string Picture { get; set; } = "";
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public string? Feature { get; set; }
     public string Category { get; set; } = "";
     public string Tags { get; set; } = "";
     public bool Favorite { get; set; }
@@ -132,7 +134,12 @@ internal sealed class PresetRepository
                 else if (shape.Document.Length > 0) shape.Document = LayerDocument.Parse(shape.Document).Snapshot();
             }
             Validate(shape.Output, shape.Document, shape.Picture);
-            foreach (var backup in shape.Versions) Validate(backup.Output, backup.Document, backup.Picture);
+            FeatureLibrary.Validate(shape.Feature, shape.Output, shape.Document);
+            foreach (var backup in shape.Versions)
+            {
+                Validate(backup.Output, backup.Document, backup.Picture);
+                FeatureLibrary.Validate(shape.Feature, backup.Output, backup.Document);
+            }
         }
         foreach (var h in library.History) LayerDocument.Parse(h.Document);
         library.Version = 2;
@@ -180,6 +187,7 @@ internal sealed class PresetRepository
     }
     public SculptShape Add(SculptShape shape)
     {
+        FeatureLibrary.Validate(shape.Feature, shape.Output, shape.Document);
         ShapeCodec.ValidateBones(ShapeCodec.ParseObject(shape.Output));
         if (shape.Document.Length > 0) LayerDocument.Parse(shape.Document);
         if (shape.Picture.Length > 0 && !ValidPicture(shape.Picture)) throw new InvalidDataException("Invalid picture.");
@@ -193,6 +201,7 @@ internal sealed class PresetRepository
     }
     public void Update(SculptShape shape, string document, string output, string picture = "")
     {
+        FeatureLibrary.Validate(shape.Feature, output, document);
         if (!Data.Shapes.Contains(shape)) throw new InvalidOperationException();
         if (document.Length > 0) LayerDocument.Parse(document);
         ShapeCodec.ValidateBones(ShapeCodec.ParseObject(output));

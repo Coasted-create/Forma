@@ -7,6 +7,23 @@ using Newtonsoft.Json.Linq;
 
 internal static class ContractTests
 {
+    // The test uses Customize+'s real template loader and copy constructor. No Customize+
+    // service is constructed and no template is registered in a real plugin instance.
+    private sealed class TestTemplates<T> where T : class
+    {
+        public List<T> Templates { get; } = [];
+        public bool FailAfterRegistration = false;
+        public T Clone(T input, string name, bool handlePath)
+        {
+            if (handlePath) throw new InvalidOperationException();
+            var value = (T)typeof(T).GetConstructor([typeof(T)])!.Invoke([input]);
+            typeof(T).GetProperty("Name")!.SetValue(value, name);
+            Templates.Add(value);
+            if (FailAfterRegistration) throw new IOException();
+            return value;
+        }
+    }
+
     internal static void Run(Action<string, bool> check, string[] args)
     {
         int i = Array.IndexOf(args, "--contract");
@@ -86,6 +103,29 @@ internal static class ContractTests
                 (bool)output["j_kao"]!["ChildScaleIndependent"]! && (bool)output["j_kao"]!["PropagateRotation"]! &&
                 (float)output["j_kao"]!["ChildScaling"]!["X"]! == 1.2f);
             check("actual Customize+ templates support single-axis changes", TransformValue.Read(output["j_kosi"]) == single);
+            var templateManager = cp.GetType("CustomizePlus.Templates.TemplateManager", true)!;
+            check("direct transfer: template manager and clone signatures match the installed build",
+                manager.GetField("_templateManager", flags)?.FieldType == templateManager &&
+                templateManager.GetProperty("Templates")?.PropertyType.GenericTypeArguments.Single() == template &&
+                templateManager.GetMethod("Clone", [template, typeof(string), typeof(bool)])?.ReturnType == template);
+            var testService = typeof(TestTemplates<>).MakeGenericType(template);
+            var sink = Activator.CreateInstance(testService)!;
+            var saved = input.ToString(Formatting.None);
+            TemplateResult Send(string name, string? content = null) => TemplateTransfer.Import(sink, template, name, content ?? saved);
+            var registered = (System.Collections.IList)testService.GetProperty("Templates")!.GetValue(sink)!;
+            check("direct transfer: unique new saved template", Send("Form ä") == TemplateResult.Created && registered.Count == 1);
+            var first = registered[0]!;
+            var direct = ShapeCodec.ParseObject(ShapeCodec.Read((string)helper.GetMethod("ExportTemplateToBase64")!.Invoke(null, [first])!).Output);
+            check("direct transfer: real template copy preserves saved transforms and child settings",
+                TransformValue.Read(direct["j_kao"]) == v && TransformValue.Read(direct["j_kosi"]) == single &&
+                (bool)direct["j_kao"]!["ChildScaleIndependent"]! && (bool)direct["j_kao"]!["PropagateRotation"]!);
+            check("direct transfer: refuse duplicates, paths, malformed and empty presets before registering",
+                Send("FORM Ä") == TemplateResult.Duplicate && Send("../shape") == TemplateResult.InvalidName &&
+                Send("broken", "oops") == TemplateResult.Unavailable && Send("blank", "{}") == TemplateResult.Empty &&
+                registered.Count == 1 && ReferenceEquals(first, registered[0]));
+            testService.GetField("FailAfterRegistration")!.SetValue(sink, true);
+            check("direct transfer: no retry or replacement on late failure", Send("Other") == TemplateResult.Unconfirmed &&
+                registered.Count == 2 && Send("Other") == TemplateResult.Duplicate && ReferenceEquals(first, registered[0]));
             var dto = cp.GetType("CustomizePlus.Api.Data.IPCCharacterProfile", true)!;
             var payload = new JObject { ["Bones"] = input };
             var json = payload.ToString(Formatting.None);

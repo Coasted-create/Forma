@@ -67,10 +67,15 @@ internal static class FacePickingTests
         if (samples.Length == 0) { check($"face: {tag} has known landmarks", false); return; }
         var front = samples.Max(x => points[x.Name].Z);
         var middle = samples.Average(x => points[x.Name].Y);
+        var highlight = new SurfaceHighlight();
+        var mask = new RegionMask();
+        var reference = new Dictionary<HighlightRegion, (Vector2 Corner, Vector2 Step, float[] Values)>();
+        static Vector2? Project(Vector3 p) => new Vector2(p.X, 1.5f - p.Y) * 4500;
+        var patches = new List<SurfacePatch>(160);
         foreach (bool covered in new[] { false, true })
         {
             if (covered && !model.Picker.Add(Layer(middle, front + .012f, "j_kao"), "hair")) throw new InvalidDataException();
-            int passed = 0, blocked = 0;
+            int passed = 0, blocked = 0, gradients = 0, silhouettes = 0;
             foreach (var (name, group) in samples)
             {
                 var point = points[name];
@@ -87,10 +92,25 @@ internal static class FacePickingTests
                 if (ok) passed++;
                 else Console.WriteLine($"MISS {tag} cover={covered} {name} -> {target.Name} / {auto.Name} part={target.Hit?.Part} | " +
                     string.Join(" ", hits.Take(3).Select(h => h.Primary + ":" + ((h.Distance - 1) * 1000).ToString("F1"))));
+                if (ok && SurfaceHighlightTests.Probe(highlight, patches, model.Picker, target, rest, pose, points))
+                    gradients++;
+                if (!ok) continue;
+                var region = HighlightRegion.For(target.Name!);
+                bool visible = mask.Build(model.Picker, region, target.Hit, new SurfaceFilter(filter), rest, pose, points,
+                    -Vector3.UnitZ, Project) && RegionMaskTests.Visible(mask);
+                if (visible && reference.TryGetValue(region, out var previous))
+                    visible = previous.Corner == mask.Corner && previous.Step == mask.Step && mask.Pixels.SequenceEqual(previous.Values);
+                else if (visible) reference.Add(region, (mask.Corner, mask.Step, mask.Pixels.ToArray()));
+                if (visible) silhouettes++;
+                else Console.WriteLine($"REGION MISS {tag} {name} -> {target.Name}, {mask.Count} triangles");
             }
             Console.WriteLine($"FACE {tag} {(covered ? "covered" : "clear")} | {passed}/{samples.Length} | {blocked} head-first");
             check($"face: {tag}, {(covered ? "with head overlay" : "uncovered")}, default and face-only",
                 passed == samples.Length && samples.Length == landmarks.Length && (!covered || blocked == samples.Length));
+            check($"highlight: {tag} {(covered ? "covered" : "clear")}, {gradients}/{samples.Length} bounded gradients",
+                gradients == samples.Length);
+            check($"region: {tag} {(covered ? "covered" : "clear")}, {silhouettes}/{samples.Length} stable silhouettes",
+                silhouettes == samples.Length);
         }
     }
 
@@ -112,6 +132,7 @@ internal static class FacePickingTests
         Joint("j_kubi", 0, 1.45f, .01f);
         Joint("j_f_ulip_01_l", .004f, 1.554f, .101f);
         Joint("j_f_dlip_01_l", .004f, 1.546f, .098f);
+        Joint("j_f_dlip_01_r", -.004f, 1.546f, .098f);
         Joint("j_f_hoho_l", .041f, 1.575f, .084f);
         Joint("j_f_hoho_r", -.041f, 1.575f, .084f);
         Joint("j_f_eye_l", .032f, 1.61f, .09f);
@@ -176,6 +197,42 @@ internal static class FacePickingTests
         }, "extra");
         hits = oneMesh.Pick(aim, rest, pose);
         check("face: same-mesh overlay does not erase the skin beneath", hits.Count == 2 && Pick(mapped) is [{ Name: nose, Hit.Part: "extra" }]);
+        var accessory = new SurfacePicker();
+        accessory.Add(Layer(1.58f, .222f, head), "face");
+        accessory.Add(Layer(1.58f, .12f, nose, .7f), "face");
+        hits = accessory.Pick(aim, rest, pose);
+        skin[nose] = pose[nose].Model;
+        check("face: a rigid face attachment exposes the actual weighted nose for editing and highlighting",
+            Pick(mapped) is [{ Name: nose, Hit.Mesh: 1 }] && Pick(defaults) is [{ Name: nose, Hit.Mesh: 1 }, { Name: head }]);
+        hits[1] = hits[1] with { Mesh = hits[0].Mesh };
+        check("face: a distant rigid attachment inside the same face mesh also permits a matching skin target",
+            Pick(mapped) is [{ Name: nose, Hit.Mesh: 0 }]);
+        skin[nose] += .02f * Vector3.UnitX;
+        check("face: no looking through rigid skin without an aligned landmark", Pick(mapped).Count == 0);
+        skin[nose] = pose[nose].Model;
+        accessory.Add(Layer(1.58f, .16f, "j_te_l"), "body");
+        hits = accessory.Pick(aim, rest, pose);
+        check("face: a hand behind the attachment still blocks the target", Pick(mapped).Count == 0);
+        var closeCover = new SurfacePicker();
+        closeCover.Add(Layer(1.58f, .17f, head), "face");
+        closeCover.Add(Layer(1.58f, .16f, "j_te_l"), "body");
+        closeCover.Add(Layer(1.58f, .12f, nose), "face");
+        hits = closeCover.Pick(aim, rest, pose);
+        check("face: rigid-skin landmark fallback cannot reach through a hand either", Pick(mapped).Count == 0);
+        skin.Clear();
+
+        const string left = "j_f_dlip_01_l", right = "j_f_dlip_01_r";
+        var lip = new SurfacePicker();
+        lip.Add(Layer(1.546f, .0959f, right, .505f, left), "face");
+        skin[left] = pose[left].Model;
+        skin[right] = pose[right].Model;
+        var side = new Vector3(MathF.Sqrt(.75f), 0, .5f);
+        var angled = new SurfaceRay(skin[left] + side, -side);
+        hits = lip.Pick(angled, rest, pose);
+        check("face: an oblique lip seam favours the side under the cursor and keeps the alternative",
+            hits[0].Primary == right && SurfaceTargets.Rank(hits, angled, Vector3.UnitZ, pose, skin, mapped)
+                is [{ Name: left }, { Name: right }]);
+        skin.Clear();
         var rigid = new SurfacePicker();
         rigid.Add(front, "hair");
         var samples = pose.Values.Where(b => AnatomyGroups.IsFeature(b.Name)).ToList();

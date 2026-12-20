@@ -14,6 +14,7 @@ param(
     [string[]] $Models = @(),
     [string] $FaceList,
     [switch] $Ui,
+    [switch] $Pipe,
     [switch] $Screens,
     [switch] $Package
 )
@@ -21,7 +22,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $project = $PSScriptRoot
 $target = Join-Path $project 'artifacts'
-$release = 'Forma-1.0.1-dev'
+$release = 'Forma-2.3.2-dev'
 
 function Get-FormaInputPath([string] $Item, [string] $Kind) {
     $location = Get-Item -LiteralPath $Item
@@ -68,6 +69,7 @@ function New-FormaZip([string] $Destination, [System.Collections.IDictionary] $E
 }
 
 $testOptions = @('--source', $project)
+if ($Pipe) { $testOptions += '--pipe' }
 if ($CustomizePlus) {
     $CustomizePlus = Get-FormaInputPath $CustomizePlus directory
     if (!(Test-Path -LiteralPath (Join-Path $CustomizePlus 'CustomizePlus.dll') -PathType Leaf)) { throw 'Missing CustomizePlus.dll' }
@@ -97,6 +99,15 @@ try {
     $runner = Join-Path $project 'tests/bin/Release/net10.0-windows/Forma.Tests.dll'
     dotnet $runner @testOptions 2>&1 | Tee-Object -FilePath $log | Where-Object { $_ -notmatch '^(PASS |POSE |MODEL |FACE )' }
     if ($LASTEXITCODE -ne 0) { throw "Tests failed. Inspect $log" }
+    $rpcChecks = 0
+    if ($Pipe) {
+        $rpcLog = Join-Path $target 'mcp.log'
+        pwsh -NoLogo -NoProfile -NonInteractive -File ./tests/FormaMcp.Tests.ps1 2>&1 |
+            Tee-Object -FilePath $rpcLog | Where-Object { $_ -notmatch '^PASS ' }
+        $rpcChecks = @(Select-String -LiteralPath $rpcLog -Pattern '^PASS ').Count
+        if ($LASTEXITCODE -ne 0 -or $rpcChecks -lt 24) { throw "MCP protocol validation failed. Inspect $rpcLog" }
+        Write-Host "$rpcChecks additional MCP checks passed."
+    }
 
     $counts = [ordered]@{
         'build' = $release
@@ -112,6 +123,12 @@ try {
         'facialMatches' = 0
         'facialRays' = 0
         'coveredFacialRays' = 0
+        'testedGradients' = 0
+        'validGradients' = 0
+        'testedSilhouettes' = 0
+        'stableSilhouettes' = 0
+        'pipeLoopback' = [bool]$Pipe
+        'mcpProtocolChecks' = $rpcChecks
         'staticHits' = 0
         'staticRays' = 0
         'posedMatches' = 0
@@ -121,6 +138,14 @@ try {
     $lines = Get-Content -LiteralPath $log
     foreach ($line in $lines) {
         if ($line -match '^PASS ') { $counts.checks++ }
+        if ($line -match '^PASS  highlight: \S+ (?:clear|covered), (\d+)/(\d+) bounded gradients$') {
+            $counts.validGradients += [int]$Matches[1]
+            $counts.testedGradients += [int]$Matches[2]
+        }
+        if ($line -match '^PASS  region: \S+ (?:clear|covered), (\d+)/(\d+) stable silhouettes$') {
+            $counts.stableSilhouettes += [int]$Matches[1]
+            $counts.testedSilhouettes += [int]$Matches[2]
+        }
         if ($line -match '^FACE (\S+) (clear|covered) \| (\d+)/(\d+) \| (\d+) head-first') {
             if ($Matches[2] -eq 'covered') { $counts.coveredFacialRays += [int]$Matches[5] }
             elseif ($Matches[1].StartsWith('local-')) { $counts.localFaceFiles++ }
@@ -140,6 +165,12 @@ try {
         }
     }
     $counts.gameArchiveModels -= $Models.Count
+    if ($counts.testedGradients -ne $counts.facialRays -or $counts.validGradients -ne $counts.testedGradients) {
+        throw 'Incomplete surface highlight report.'
+    }
+    if ($counts.testedSilhouettes -ne $counts.facialRays -or $counts.stableSilhouettes -ne $counts.testedSilhouettes) {
+        throw 'Incomplete feature contour report.'
+    }
     if ($counts.checks -lt 100 -or $lines[-1] -ne 'all passed' -or $counts.gameArchiveModels -lt 0) { throw 'Incomplete test report.' }
     $report = Join-Path $target 'validation.json'
     $counts | ConvertTo-Json | Set-Content -LiteralPath $report -Encoding utf8NoBOM
@@ -151,6 +182,9 @@ try {
             foreach ($width in 460,550,720) {
                 foreach ($view in 'Direct','Points','Precision','Sculpt','Sliders','Custom','Layers','Presets','Variations','History','Camera','Settings') {
                     $names += "$language-$width-$view"
+                }
+                foreach ($app in 'Codex','ClaudeCode','ClaudeDesktop') {
+                    foreach ($page in 1..3) { $names += "$language-$width-Assistant-$app-$page" }
                 }
             }
         }
@@ -172,7 +206,7 @@ try {
     foreach ($file in 'Forma.dll','Forma.json','Forma.deps.json','Forma.pdb','LICENSE','NOTICE') {
         $bundle[$file] = Join-Path $project "bin/Release/$file"
     }
-    foreach ($file in 'README.md','docs/IN_GAME_TEST.md','docs/ARCHITEKTUR.md','docs/PRUEFPROTOKOLL.md') {
+    foreach ($file in 'README.md','docs/IN_GAME_TEST.md','docs/ARCHITEKTUR.md','docs/PRUEFPROTOKOLL.md','docs/CHAT.md','tools/FormaChat.ps1','tools/FormaMcp.ps1') {
         $bundle[$file] = Join-Path $project $file
     }
     $bundle['validation.json'] = $report
@@ -190,7 +224,7 @@ try {
     New-FormaZip $zip $bundle
 
     $sources = @{}
-    foreach ($file in 'Forma.csproj','Forma.json','Build.ps1','README.md','LICENSE','NOTICE','.gitignore','tests/Forma.Tests.csproj','tools/UiReport.html') {
+    foreach ($file in 'Forma.csproj','Forma.json','Build.ps1','README.md','LICENSE','NOTICE','.gitignore','tests/Forma.Tests.csproj','tests/AngleViews.ps1','tests/FormaMcp.Tests.ps1','tools/UiReport.html','tools/FormaChat.ps1','tools/FormaMcp.ps1') {
         $sources[$file] = Join-Path $project $file
     }
     $selected = @(Get-ChildItem -LiteralPath 'src','Lang','docs' -Recurse -File |

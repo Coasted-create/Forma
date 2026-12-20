@@ -26,7 +26,9 @@ internal static class LanguageTests
             check("i18n: all reference bone names localized", SculptBones.Table.Count >= 270 && SculptBones.Table.Values.All(x => german.ContainsKey(x.Display)));
             var panels = typeof(SculptWindow).GetNestedType("Panel", BindingFlags.NonPublic)!;
             check("i18n: modes, tools, axis spaces, panels and brush operations", new[]{typeof(EditorMode),typeof(EditSide),typeof(AxisSpace),typeof(BrushTool),
-                typeof(Operation),panels}.All(t => Enum.GetNames(t).All(german.ContainsKey)));
+                typeof(BrushReach),typeof(Operation),panels}.All(t => Enum.GetNames(t).All(german.ContainsKey)));
+            check("i18n: reference landmarks and styles", ReferenceFit.Face.Concat(ReferenceFit.Body).All(x => german.ContainsKey(x.Label)) &&
+                ((string[])typeof(SculptWindow).GetField("Styles", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!).All(german.ContainsKey));
             var display = typeof(SculptWindow).GetMethod("SliderLabel", BindingFlags.Static | BindingFlags.NonPublic)!;
             foreach (string language in new[] { "de", "en" })
             {

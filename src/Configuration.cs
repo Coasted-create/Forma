@@ -11,6 +11,8 @@ public sealed class Configuration : IPluginConfiguration
     public const int CurrentVersion = 2;
     public int Version { get; set; } = CurrentVersion;
     public string Language { get; set; } = "auto";
+    [JsonProperty] internal AssistantApp PreferredAssistant { get; set; }
+    public string AssistantStyle { get; set; } = "";
     public Vector3 Accent { get; set; } = new(.36f, .84f, .78f);
     public bool Natural { get; set; } = true;
     public bool Symmetry { get; set; } = true;
@@ -24,6 +26,7 @@ public sealed class Configuration : IPluginConfiguration
     public float NudgeStep { get; set; } = .2f;
     public bool HideFarSide { get; set; } = true;
     public float DotSize { get; set; } = 1;
+    public float HighlightOpacity { get; set; } = .36f;
     public bool TestLine { get; set; }
     public EditorMode LastMode { get; set; }
     public EditorMode DefaultMode { get; set; }
@@ -31,6 +34,7 @@ public sealed class Configuration : IPluginConfiguration
     public bool CompactNavigation { get; set; }
     public bool ShowHints { get; set; } = true;
     public bool CapturePictures { get; set; } = true;
+    public bool GalleryGrid { get; set; }
     public bool AllowWardrobe { get; set; }
     public bool AlwaysShowCamera { get; set; }
     public Dictionary<EditorMode, ModeSettings> Modes { get; set; } = [];
@@ -51,7 +55,9 @@ public sealed class Configuration : IPluginConfiguration
         Modes ??= [];
         Bindings ??= [];
         AsymmetricRegions ??= [];
+        AssistantStyle = CleanStyle(AssistantStyle);
         if (!Enum.IsDefined(LastMode)) LastMode = EditorMode.Direct;
+        if (!Enum.IsDefined(PreferredAssistant)) PreferredAssistant = AssistantApp.Codex;
         if (!Enum.IsDefined(DefaultMode)) DefaultMode = EditorMode.Direct;
         if (Language is not ("de" or "en" or "auto")) Language = "auto";
         if (!float.IsFinite(Accent.LengthSquared())) Accent = new(.36f, .84f, .78f);
@@ -59,6 +65,7 @@ public sealed class Configuration : IPluginConfiguration
         Speed = Finite(Speed, .05f, 1, 1);
         NudgeStep = Finite(NudgeStep, .05f, 2, .2f);
         DotSize = Finite(DotSize, .5f, 2.5f, 1);
+        HighlightOpacity = Finite(HighlightOpacity, 0, 1, .36f);
         var used = new HashSet<KeyChord>();
         foreach (var (action, defaultKey) in KeyChord.Defaults())
         {
@@ -89,8 +96,12 @@ public sealed class Configuration : IPluginConfiguration
             if (!Enum.IsDefined(p.Operation)) p.Operation = Operation.Move;
             if (!Enum.IsDefined(p.Space)) p.Space = AxisSpace.Body;
             if (!Enum.IsDefined(p.Brush)) p.Brush = BrushTool.Pull;
+            if (!Enum.IsDefined(p.Reach)) p.Reach = BrushReach.Connected;
         }
         Version = CurrentVersion;
         static float Finite(float v, float min, float max, float fallback) => float.IsFinite(v) ? Math.Clamp(v, min, max) : fallback;
     }
+
+    internal static string CleanStyle(string? text)
+        => new string((text ?? "").Where(c => !char.IsControl(c) && !char.IsSurrogate(c)).Take(160).ToArray());
 }

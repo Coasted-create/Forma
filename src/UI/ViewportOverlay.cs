@@ -10,7 +10,11 @@ public sealed partial class SculptWindow
     private Dictionary<string, float> _stroke = [];
     private Vector2 _stackAt;
     private SurfaceHit? _dragHit;
-    private readonly List<SurfaceTint> _highlights = new(160);
+    private readonly List<SurfacePatch> _highlights = new(160);
+    private readonly SurfaceHighlight _highlight = new();
+    private readonly RegionMask _regionMask = new();
+    private RegionProjection? _regionProjection;
+    private Func<Vector3, Vector2?>? _projectForMask;
     private readonly Dictionary<Vector3, Vector2> _projected = new(200);
     private Vector3 _origin;
     private bool _rightMoved, _skipStroke;
@@ -22,7 +26,7 @@ public sealed partial class SculptWindow
         var away = centre is { } head ? Camera(head)?.Away : null;
         var shown = new List<(LiveBone Bone, Vector2 At)>();
         var gap = radius * radius * 2.85f;
-        foreach (var b in bones.Values.Where(b => Shown(b.Name))
+        foreach (var b in bones.Values.Where(b => Shown(b.Name) && HighlightRegion.IsolatedMatch(_isolated, b.Name))
             .OrderByDescending(b => _selection.Contains(b.Name)).ThenBy(b => b.Name.Length))
         {
             var bone = AtSkin(b);
@@ -66,6 +70,7 @@ public sealed partial class SculptWindow
                 !(Vector2.DistanceSquared(projected, mouse) <= 25 * s * s));
             var forward = Sculptor.BodyToSeen(bones["j_kao"], Vector3.UnitZ);
             var choices = SurfaceTargets.Rank(hits, ray, forward, bones, _skin, Prefs);
+            if (_isolated != null) choices.RemoveAll(c => !HighlightRegion.IsolatedMatch(_isolated, c.Name));
             if (choices.Count > 0)
             {
                 _stack.Clear();
@@ -125,12 +130,13 @@ public sealed partial class SculptWindow
         var weights = Modes.Has(Tools.Brush)
             ? BrushEngine.Weights(primary, hit?.Position ?? _skin.GetValueOrDefault(primary.Name, primary.Model), Sculptor.Live, _skin, Prefs, hit?.Weights)
             : SmartSculptService.Weights(primary, Sculptor.Live, hit?.Weights, Prefs.Spread,
-                Modes.Has(Tools.Smart) && Prefs.Smart, Modes.Has(Tools.Multi) && _selection.Contains(primary.Name) ? _selection : null);
+                Modes.Has(Tools.Smart) && Prefs.Smart, Modes.Has(Tools.Multi) && _selection.Contains(primary.Name) ? _selection : null,
+                skin: _skin, locked: Sculptor.Locked);
         if (Modes.Has(Tools.Surface) && weights.Count > 1)
         {
             var filter = new SurfaceFilter(Prefs);
             foreach (var name in weights.Keys)
-                if (name != primary.Name && !filter.Allows(name)) weights.Remove(name);
+                if (name != primary.Name && (!filter.Allows(name) || !HighlightRegion.IsolatedMatch(_isolated, name))) weights.Remove(name);
         }
         return weights;
     }
@@ -211,8 +217,15 @@ public sealed partial class SculptWindow
             _grabMin = null;
             return;
         }
-        var weights = _dragging != null ? _stroke : Weights(current.Bone, current.Hit);
-        if (current.Kind == GrabKind.Dot) PreviewInfluence(current, weights, draw, s);
+        // Hovering a whole feature needs no Smart Sculpting or brush edit weights.
+        var weights = _dragging != null ? _stroke : Modes.Has(Tools.Brush) || io.MouseWheel != 0
+            ? Weights(current.Bone, current.Hit) : null;
+        if (current.Kind == GrabKind.Dot && Modes.Has(Tools.Surface))
+        {
+            var color = Sculptor.Locked.Contains(current.Bone.Name) ? Theme.Warn : Theme.Accent;
+            if (Modes.Has(Tools.Brush)) PreviewBrush(current, weights!, draw, color, s);
+            else if (Config.HighlightOpacity > 0) PreviewRegion(current, draw, color, s);
+        }
         // A small transparent input region prevents camera movement only over a usable handle.
         var box = new Vector2(MathF.Max(radius * 4, 24 * s));
         _grabSize = box;
@@ -249,7 +262,7 @@ public sealed partial class SculptWindow
                 _dragging = current.Bone.Name;
                 _stroke = Weights(current.Bone, current.Hit);
                 _grabOffset = (current.Hit?.Position ?? current.Bone.Model) - current.Bone.Model;
-                if (_plugin.VisualToolsAllowed && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
+                if (_plugin.CameraAllowed && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
                 {
                     FocusOn(GroupOf(current.Bone.Name), bones, true);
                     _skipStroke = true;
@@ -282,17 +295,19 @@ public sealed partial class SculptWindow
                     _lastWheelCheckpoint = DateTime.UtcNow;
                     if (!_selection.Contains(current.Bone.Name)) Select(current.Bone.Name, false);
                     var amount = io.MouseWheel * .03f * Prefs.Sensitivity;
-                    ApplyScale(weights, current.Kind == GrabKind.Arrow ? Axes[current.Axis] * amount : new Vector3(amount));
+                    ApplyScale(weights!, current.Kind == GrabKind.Arrow ? Axes[current.Axis] * amount : new Vector3(amount));
                 }
                 if (Config.ShowHints)
                 {
-                    var label = Modes.Has(Tools.Expert) ? Label(current.Bone.Name) + " · " + current.Bone.Name : RegionTitle(current.Bone.Name);
+                    var name = current.Bone.Name;
+                    var label = Modes.Has(Tools.Expert) ? Label(name) + " · " + name :
+                        Modes.Mode == EditorMode.Direct ? FeatureLabel.For(name) ?? RegionTitle(name) : RegionTitle(name);
                     var detail = current.Kind switch
                     {
                         GrabKind.Arrow => Loc.T("Drag along the axis. Scroll to resize."),
                         GrabKind.Ring => Loc.T("Drag to rotate around the axis."),
                         _ when _stack.Count > 1 && Modes.Has(Tools.Surface) && _stack.Contains(current.Bone.Name) => Loc.F("{0} + wheel · cycle overlapping areas", Config.Bindings[EditorAction.CycleHit]),
-                        _ => _plugin.VisualToolsAllowed ? Loc.T("Right-click for options · double-click to focus") : Loc.T("Right-click for options")
+                        _ => _plugin.CameraAllowed ? Loc.T("Right-click for options · double-click to focus") : Loc.T("Right-click for options")
                     };
                     ImGui.SetTooltip(label + "\n" + detail);
                 }
@@ -301,46 +316,76 @@ public sealed partial class SculptWindow
         finally { ImGui.End(); ImGui.PopStyleVar(2); }
     }
 
-    private void PreviewInfluence(Target current, Dictionary<string, float> weights, ImDrawListPtr draw, float s)
+    private Vector2? ProjectForMask(Vector3 model)
     {
-        var locked = Sculptor.Locked.Contains(current.Bone.Name);
-        var color = locked ? Theme.Warn : Theme.Accent;
-        var ppm = PixelsPerMetre(current.Bone.World) * .7071f;
-        if (!float.IsFinite(ppm)) return;
-        var radius = Modes.Has(Tools.Brush) ? Math.Clamp(ppm * Prefs.Radius, 4 * s, 1200 * s) : Math.Clamp(ppm * .012f, 11 * s, 55 * s);
-        if (Modes.Has(Tools.Surface))
+        if (_regionProjection is { } projection) return projection.Project(model);
+        return _viewport.WorldToScreen(World(model), out var at, out _) && float.IsFinite(at.LengthSquared()) ? at : null;
+    }
+
+    private void PreviewRegion(Target current, ImDrawListPtr draw, Vector4 color, float s)
+    {
+        var sample = _skin.GetValueOrDefault(current.Bone.Name, current.Bone.Model);
+        _regionProjection = _plugin.GameCompatible ? _viewport.CaptureRegion(_origin, _rootRotation, _rootScale, sample) : null;
+        // A ray in model space divides by scale. Depth is a dot product and
+        // requires the transpose of the world transform, multiplying by scale.
+        var direction = _regionProjection?.Direction ??
+            (_viewport.ModelRay(ImGui.GetMainViewport().Size * .5f, _origin, _rootRotation, _rootScale)?.Direction ?? default)
+            * _rootScale * _rootScale;
+        var picker = Sculptor.ByRestPose ? _surface.Current?.Picker : null;
+        var region = HighlightRegion.For(current.Bone.Name);
+        _projectForMask ??= ProjectForMask;
+        if (_regionMask.Build(picker, region, current.Hit, new SurfaceFilter(Prefs), Sculptor.Rest, Sculptor.Live,
+            _skin, direction, _projectForMask))
         {
-            Halo(draw, current.At, radius, color, .34f);
-            if (current.Hit is { } hit && _surface.Current is { } surface)
+            HighlightOverlay.Draw(draw, _regionMask.Corner, _regionMask.Step, _regionMask.Width, _regionMask.Height,
+                _regionMask.Pixels, Theme.U32(color, Config.HighlightOpacity));
+        }
+        else if (!_regionMask.Occluded && _projectForMask(sample) is { } anchor)
+        {
+            // A single landmark cannot establish an outline. Mark the control itself.
+            draw.AddCircle(anchor, 4 * s, Theme.U32(color, Config.HighlightOpacity), 24, 1.5f * s);
+        }
+    }
+
+    private void PreviewBrush(Target current, Dictionary<string, float> weights, ImDrawListPtr draw, Vector4 color, float s)
+    {
+        var reach = Prefs.Radius;
+        var at = current.At;
+        var world = current.Bone.World;
+        _highlights.Clear();
+        if (current.Hit is { } hit && _surface.Current is { } surface && Config.HighlightOpacity > 0)
+        {
+            // Re-evaluate the exact contact on the posed mesh, including during a drag.
+            if (surface.Picker.Highlight(hit, Sculptor.Rest, Sculptor.Live, weights, reach, _highlights) is { } center)
             {
-                var brushing = Modes.Has(Tools.Brush);
-                var reach = brushing ? Prefs.Radius : IsFace(current.Bone.Name) || current.Bone.Name == "j_kao" ? .021f : .072f;
-                surface.Picker.Highlight(hit, Sculptor.Rest, Sculptor.Live, weights, reach, brushing ? Prefs.Hardness : .2f, _highlights);
-                _projected.Clear();
-                foreach (var face in _highlights)
-                {
-                    if (Screen(face.A, out var a) && Screen(face.B, out var b) && Screen(face.C, out var c))
-                        draw.AddTriangleFilled(a, b, c, Theme.U32(color, .24f * face.Intensity));
-                }
-                bool Screen(Vector3 vertex, out Vector2 point)
-                {
-                    if (_projected.TryGetValue(vertex, out point)) return true;
-                    if (!_viewport.WorldToScreen(World(vertex), out point)) return false;
-                    _projected.Add(vertex, point);
-                    return true;
-                }
+                world = World(center);
+                if (!_viewport.WorldToScreen(world, out at)) return;
             }
         }
-        if (Modes.Has(Tools.Brush))
+        var ppm = PixelsPerMetre(world) * .7071f * (_rootScale.Length() / MathF.Sqrt(3));
+        if (!float.IsFinite(ppm) || ppm <= 0 || !float.IsFinite(at.LengthSquared())) return;
+        var radius = Math.Clamp(ppm * reach, 4 * s, 1200 * s);
+        if (Config.HighlightOpacity > 0 && _highlight.Begin(at, radius))
         {
-            draw.AddCircle(current.At, radius, Theme.U32(color, .95f), 64, 1.4f * s);
-            draw.AddCircle(current.At, MathF.Max(1f, radius * Prefs.Hardness), Theme.U32(color, .45f), 48, s);
+            _projected.Clear();
+            foreach (var patch in _highlights)
+            {
+                if (Screen(patch.A, out var a) && Screen(patch.B, out var b) && Screen(patch.C, out var c))
+                    _highlight.Add(a, b, c, patch.Weights);
+            }
+            var alpha = _highlight.Finish(Prefs.Hardness, true);
+            HighlightOverlay.Draw(draw, _highlight.Corner, _highlight.Step, alpha, Theme.U32(color, Config.HighlightOpacity));
         }
-        foreach (var (name, weight) in weights)
+        draw.AddCircle(at, radius, Theme.U32(color, .95f), 64, 1.4f * s);
+        draw.AddCircle(at, MathF.Max(1f, radius * Prefs.Hardness), Theme.U32(color, .45f), 48, s);
+
+        bool Screen(Vector3 vertex, out Vector2 point)
         {
-            if (name == current.Bone.Name) continue;
-            if (Sculptor.Live.TryGetValue(name, out var bone) && _viewport.WorldToScreen(AtSkin(bone).World, out var at))
-                Halo(draw, at, 11 * s, Sculptor.Locked.Contains(name) ? Theme.Warn : Theme.Accent, weight * .32f);
+            if (_projected.TryGetValue(vertex, out point)) return true;
+            // Keep vertices just outside the viewport so the visible part doesn't pop.
+            if (!_viewport.WorldToScreen(World(vertex), out point, out _) || !float.IsFinite(point.LengthSquared())) return false;
+            _projected.Add(vertex, point);
+            return true;
         }
     }
 
@@ -376,14 +421,24 @@ public sealed partial class SculptWindow
             ApplyTurn(_stroke, Sculptor.Axis(bone, _dragAxis, Prefs.Space, _rootRotation), angle);
             return;
         }
+        if (pixels == Vector2.Zero && !Modes.Has(Tools.Brush)) return;
         if (Camera(bone.World) is not { } view) return;
-        var motion = Held(EditorAction.Depth) ? ToModel(view.Away) * (-delta.Y * .0004f) : ToModel(view.Pixels(delta));
+        Vector3 motion;
+        if (Held(EditorAction.Depth))
+        {
+            // At high magnification a fixed depth step can dwarf the visible drag.
+            var step = .0004f;
+            if (Modes.Mode == EditorMode.Direct && AnatomyGroups.IsFeature(bone.Name))
+                step = Math.Min(step, view.Pixels(Vector2.UnitY).Length());
+            motion = ToModel(view.Away) * (-delta.Y * step);
+        }
+        else motion = ToModel(view.Pixels(delta));
         if (Modes.Has(Tools.Brush))
         {
-            BrushEngine.Stroke(Sculptor, Prefs, _stroke, motion, dt);
+            BrushEngine.Stroke(Sculptor, Prefs, _stroke, motion, dt * (Held(EditorAction.Fine) ? .1f : 1f),
+                target.Hit?.Position ?? _skin.GetValueOrDefault(bone.Name, bone.Model), target.Hit?.Normal, _skin);
             return;
         }
-        if (pixels == Vector2.Zero) return;
         switch (Prefs.Operation)
         {
             case Operation.Scale:
@@ -430,7 +485,7 @@ public sealed partial class SculptWindow
             if (_context == null || !bones.ContainsKey(_context)) return;
             var name = _context;
             ImGui.TextColored(Theme.Accent, RegionTitle(name));
-            if (_plugin.VisualToolsAllowed && ImGui.MenuItem(Loc.T("Focus area"))) FocusOn(GroupOf(name), bones, true);
+            if (_plugin.CameraAllowed && ImGui.MenuItem(Loc.T("Focus area"))) FocusOn(GroupOf(name), bones, true);
             if (ImGui.MenuItem(Sculptor.Locked.Contains(name) ? Loc.T("Unmask") : Loc.T("Mask")))
             {
                 Sculptor.Checkpoint("Mask");

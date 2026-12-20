@@ -76,11 +76,8 @@ public sealed class Workbench
         var wanted = new List<(LiveModel Model, string Kind)>();
         foreach (var model in live)
         {
-            var path = model.Path.Replace('\\', '/').ToLowerInvariant();
-            if (path.Contains("/face/") || path.EndsWith("_fac.mdl", StringComparison.Ordinal))
-                wanted.Add((model, "face"));
-            else if (path.Contains("/hair/") || path.EndsWith("_hir.mdl", StringComparison.Ordinal))
-                wanted.Add((model, "hair"));
+            if (!model.IsBodyProxy && model.Part is "face" or "hair")
+                wanted.Add((model, model.Part));
         }
 
         if (wanted.All(w => w.Kind != "face"))

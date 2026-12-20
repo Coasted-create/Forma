@@ -53,6 +53,21 @@ internal static unsafe class UiRenderer
                 }
             }
         }
+        SaveRgb(path, w, h, rgb);
+    }
+
+    internal static void SaveStudio(string path, Forma.StudioImage image)
+    {
+        int stride = image.Width * 3 + 1;
+        var rgb = new byte[stride * image.Height];
+        for (int y = 0; y < image.Height; y++)
+            for (int x = 0; x < image.Width; x++)
+                image.Pixels.AsSpan((y * image.Width + x) * 4, 3).CopyTo(rgb.AsSpan(y * stride + 1 + x * 3));
+        SaveRgb(path, image.Width, image.Height, rgb);
+    }
+
+    private static void SaveRgb(string path, int w, int h, byte[] rgb)
+    {
         using var output = File.Create(path);
         output.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
         void Chunk(ReadOnlySpan<byte> tag, ReadOnlySpan<byte> body)

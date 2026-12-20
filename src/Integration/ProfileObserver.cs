@@ -8,7 +8,7 @@ namespace Forma;
 /// Read-only compatibility shim for the *exact* local Customize+ build. Its public IPC 6.4
 /// cannot see a temporary profile. Use the same actor conversion and match as AddTemporaryProfile
 /// (ProfileManager.cs, ff73361) before each write. No memory edits, subscriptions or retained service
-/// references across reloads. All changes still go through public IPC. Unknown layouts fail closed.
+/// references across reloads. Live preview changes use public IPC. Unknown layouts fail closed.
 /// </summary>
 internal static class ProfileObserver
 {
@@ -18,6 +18,9 @@ internal static class ProfileObserver
     private const string Unavailable = "This Customize+ build cannot be inspected safely. Preview is disabled.";
 
     public static ProfileStatus Inspect(LocalActor local)
+        => Observe(ResolveManager(), local);
+
+    internal static object ResolveManager()
     {
         // ALC.Assemblies filters a full process assembly snapshot each time. Take
         // just one snapshot per check. Do not retain collectible plugin references.
@@ -35,7 +38,7 @@ internal static class ProfileObserver
         var container = Field(instance!, "_services");
         var factory = container.GetType().GetMethods(Fields).Single(x => x.Name == "GetService" && x.IsGenericMethodDefinition && x.GetParameters().Length == 0);
         var manager = factory.MakeGenericMethod(assembly.GetType("CustomizePlus.Profiles.ProfileManager", true)!).Invoke(container, null)!;
-        return Observe(manager, local);
+        return manager;
     }
 
     internal static ProfileStatus Observe(object manager, LocalActor local)

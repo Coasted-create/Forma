@@ -13,6 +13,7 @@ public sealed partial class SculptWindow
         var doc = Sculptor.Document;
         var current = doc.Current;
         var s = Theme.S;
+        if (VariantControls()) return;
         Wrapped(Theme.Muted, Loc.T("The base profile stays read-only. Move, rotate and scale edits accumulate from bottom to top."));
         ImGui.Spacing();
         ImGui.BeginDisabled(doc.Layers.Count >= LayerDocument.Limit);
@@ -28,9 +29,16 @@ public sealed partial class SculptWindow
             ImGui.PushID(layer.Id.ToString("N"));
             if (Icons.Button(layer.Visible ? FontAwesomeIcon.Eye : FontAwesomeIcon.EyeSlash, "visibility", layer.Visible ? Theme.Accent : Theme.Faint))
             {
-                Sculptor.Checkpoint("Visibility");
-                layer.Visible = !layer.Visible;
-                Sculptor.Changed();
+                if (!layer.Visible && layer.VariantGroup is Guid group && doc.Layers.Count(x => x.VariantGroup == group) is >= 2 and <= 4)
+                {
+                    if (!Sculptor.ChooseVariation(layer)) _message = Loc.T("Check protected features and locked layers.");
+                }
+                else
+                {
+                    Sculptor.Checkpoint("Visibility");
+                    layer.Visible = !layer.Visible;
+                    Sculptor.Changed();
+                }
             }
             Tip(Loc.T("Visibility"));
             ImGui.SameLine();
@@ -62,6 +70,13 @@ public sealed partial class SculptWindow
         ImGui.TextColored(Theme.Faint, Loc.T("Customize+ base profile"));
         Icons.Section(Loc.T("Active layer"));
         current = doc.Current;
+        if (Sculptor.IsAssistantLayer(current) && !Sculptor.AssistantManaged(current))
+        {
+            ImGui.BeginDisabled(current.Locked);
+            if (ImGui.SmallButton(Loc.T("Allow assistant to refine this layer")))
+                _message = Sculptor.AllowAssistantRefinement(current.Id) ? Loc.T("Layer enabled for refinement.") : Loc.T("This layer cannot be refined.");
+            ImGui.EndDisabled();
+        }
         if (_renamingLayer != current.Id) { _renamingLayer = current.Id; _layerRename = current.Name; }
         ImGui.BeginDisabled(current.Locked);
         var renameWidth = ImGui.CalcTextSize(Loc.T("Rename")).X + ImGui.GetStyle().FramePadding.X * 2 + ImGui.GetStyle().ItemSpacing.X;

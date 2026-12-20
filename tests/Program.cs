@@ -219,6 +219,18 @@ var carried = Forma.Bench.Carry(spotA, benchRest["a"], Standing(Quaternion.Creat
 Check("workbench: the spot goes along with its part", Near(carried, Vector3.Transform(spotA, Quaternion.CreateFromYawPitchRoll(0.4f, 0.2f, 0)) + new Vector3(1, 1, 1)));
 
 FacePickingTests.Run(Check);
+BodyStudioTests.Run(Check);
+DirectSculptTests.Run(Check);
+SurfaceHighlightTests.Run(Check);
+LandmarkHighlightTests.Run(Check);
+RegionMaskTests.Run(Check);
+RegionProjectionTests.Run(Check);
+FeatureLabelTests.Run(Check);
+AssistantEditTests.Run(Check);
+CharacterFramingTests.Run(Check);
+CharacterPictureTests.Run(Check);
+ReferenceClipboardTests.Run(Check);
+if (args.Contains("--pipe")) PreviewPipeTests.Run(Check);
 SurfaceTests.Run(Check, args);
 ContractTests.Run(Check, args);
 SafetyTests.Run(Check);
@@ -226,10 +238,18 @@ var scratch = Directory.CreateTempSubdirectory("Forma-tests-");
 try
 {
     SessionTests.Run(Check, scratch.FullName);
+    StudioWorkflowTests.Run(Check, scratch.FullName);
+    ChatPreviewTests.Run(Check, scratch.FullName, args);
+    AssistantWorkspaceTests.Run(Check, scratch.FullName, args);
+    ClaudeDesktopSetupTests.Run(Check, scratch.FullName);
+    AssistantMcpFlowTests.Run(Check, scratch.FullName, args);
+    CharacterViewTests.Run(Check, scratch.FullName);
     EditingTests.Run(Check, scratch.FullName);
     DocumentTests.Run(Check, scratch.FullName);
     PluginSmokeTests.Run(Check, scratch.FullName);
     ClientDataTests.Run(Check, scratch.FullName);
+    CameraTests.Run(Check, scratch.FullName);
+    CammyBridgeTests.Run(Check);
     LanguageTests.Run(Check, args);
     if (args.Contains("--ui")) UiTests.Run(Check, scratch.FullName, args);
 }

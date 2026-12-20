@@ -435,11 +435,14 @@ public sealed partial class SculptWindow
     {
         var gui = _viewport;
         const float e = 0.02f;
-        if (!gui.WorldToScreen(at, out var p0))
+        // A visible patch can have its joint or derivative samples just
+        // outside the viewport. Only points behind the camera are unusable.
+        if (!gui.WorldToScreen(at, out var p0, out _) ||
+            !gui.WorldToScreen(at + new Vector3(e, 0, 0), out var px, out _) ||
+            !gui.WorldToScreen(at + new Vector3(0, e, 0), out var py, out _) ||
+            !gui.WorldToScreen(at + new Vector3(0, 0, e), out var pz, out _) ||
+            !float.IsFinite(p0.LengthSquared() + px.LengthSquared() + py.LengthSquared() + pz.LengthSquared()))
             return null;
-        gui.WorldToScreen(at + new Vector3(e, 0, 0), out var px);
-        gui.WorldToScreen(at + new Vector3(0, e, 0), out var py);
-        gui.WorldToScreen(at + new Vector3(0, 0, e), out var pz);
         var jx = (px - p0) / e;
         var jy = (py - p0) / e;
         var jz = (pz - p0) / e;

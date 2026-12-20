@@ -16,9 +16,12 @@ public sealed partial class SculptWindow
     private bool _benchOpen;
     private bool _benchFitted;
     private float _benchYaw, _benchPitch, _benchZoom = 1500f;
+    private float _benchExtent;
     private Vector2 _benchPan;
 
     private string? _benchPick;                                  // the part that is lit
+    private string? _benchManualPick;
+    private Vector2 _benchCycleAt;
     private List<(string Bone, float Weight)> _benchStack = new(); // the parts that move the spot under the mouse, strongest first
     private List<(string Bone, float Weight)> _benchGrab = new();  // the same, as it was when you took hold
     private string? _benchDrag;
@@ -29,19 +32,19 @@ public sealed partial class SculptWindow
 
     private readonly BenchView _benchView = new();
 
-    private static readonly HashSet<string> BenchTrunk = new(StringComparer.Ordinal) { "j_kao", "j_kubi", "j_f_face", "j_sebo_c", "n_hara", "n_root" };
-
     private void CloseWorkbench()
     {
         _benchOpen = false;
         _benchMode = 0;
         _benchDrag = null;
         _benchPick = null;
+        _benchManualPick = null;
         _benchFitted = false;
     }
 
     private void DrawWorkbench(Dictionary<string, LiveBone> bones, float s)
     {
+        if (_bodyStudioOpen) DrawBodyStudio(bones, s);
         if (!_benchOpen)
             return;
         _bench ??= new Workbench(_plugin);
@@ -51,7 +54,7 @@ public sealed partial class SculptWindow
         ImGui.SetNextWindowSize(new Vector2(540, 620) * s, ImGuiCond.FirstUseEver);
         ImGui.SetNextWindowSizeConstraints(new Vector2(340, 340) * s, new Vector2(4000, 4000));
         var open = true;
-        if (ImGui.Begin(Loc.T("Forma workbench") + "###formabench", ref open,
+        if (ImGui.Begin("Forma  /  " + Loc.T("Face studio") + "###formabench", ref open,
                 ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
         {
             try
@@ -76,7 +79,7 @@ public sealed partial class SculptWindow
         (string Label, float Yaw, string Tip)[] views =
         {
             (Loc.T("Front"), 0f, Loc.T("The face from the front.")),
-            (Loc.T("¾"), -0.7f, Loc.T("Three-quarter view of the left side of the face. Right-click: the right side.")),
+            (Loc.T("¾"), -MathF.PI / 4, Loc.T("Three-quarter view of the left side of the face. Right-click: the right side.")),
             (Loc.T("Side"), -MathF.PI / 2, Loc.T("The profile, left side. Right-click: the right side.")),
         };
         for (var i = 0; i < views.Length; ++i)
@@ -90,7 +93,20 @@ public sealed partial class SculptWindow
             Tip(views[i].Tip);
         }
 
-        ImGui.SameLine();
+        ImGui.SameLine(0, 4 * s);
+        if (ImGui.Button(Loc.T("Fit") + "##benchfit"))
+            _benchFitted = false;
+        Tip(Loc.T("Centre the head and fit it to this window without changing the angle."));
+        ImGui.SameLine(0, 4 * s);
+        if (ImGui.Button(Loc.T("Light") + "##benchlight"))
+            ImGui.OpenPopup("##studioLight");
+        Tip(Loc.T("Adjust the clay model's lighting and background. The game world stays unchanged."));
+        if (ImGui.BeginPopup("##studioLight"))
+        {
+            try { _benchView.Lighting = DrawStudioLighting(s, _benchView.Lighting); }
+            finally { ImGui.EndPopup(); }
+        }
+
         var hair = Config.BenchHair;
         if (ImGui.Checkbox(Loc.T("Hair"), ref hair))
         {
@@ -116,6 +132,28 @@ public sealed partial class SculptWindow
         }
 
         Tip(Loc.T("Load the head again (after changing your face, hair or a mod)."));
+    }
+
+    private static StudioLighting DrawStudioLighting(float s, StudioLighting rig)
+    {
+        if (ImGui.Button(Loc.T("Soft light"))) rig = StudioLighting.Soft;
+        ImGui.SameLine(0, 4 * s);
+        if (ImGui.Button(Loc.T("Side light"))) rig = StudioLighting.Side;
+        ImGui.SameLine(0, 4 * s);
+        if (ImGui.Button(Loc.T("Overhead"))) rig = StudioLighting.High;
+        ImGui.Separator();
+        float Adjust(string label, float value, float min, float max, string format)
+        {
+            ImGui.SetNextItemWidth(168 * s);
+            float edited = value;
+            return ImGui.SliderFloat(label, ref edited, min, max, format, ImGuiSliderFlags.AlwaysClamp) && float.IsFinite(edited)
+                ? Math.Clamp(edited, min, max) : value;
+        }
+        return new(
+            Adjust(Loc.T("Direction"), rig.Direction, -100, 100, "%.0f°"),
+            Adjust(Loc.T("Elevation"), rig.Elevation, -75, 85, "%.0f°"),
+            Adjust(Loc.T("Fill light"), rig.Fill, 5, 85, "%.0f %%"),
+            Adjust(Loc.T("Backdrop"), rig.Backdrop, 3, 92, "%.0f %%"));
     }
 
     private void DrawBenchCanvas(Dictionary<string, LiveBone> bones, float s)
@@ -152,68 +190,60 @@ public sealed partial class SculptWindow
         var mouse = io.MousePos;
         var draw = ImGui.GetWindowDrawList();
 
+        float extent = MathF.Min(size.X, size.Y);
         if (!_benchFitted)
         {
-            _benchZoom = 0.42f * MathF.Min(size.X, size.Y) / bench.Radius;
+            _benchZoom = 0.42f * extent / bench.Radius;
             _benchPan = Vector2.Zero;
             _benchFitted = true;
         }
+        else if (_benchExtent > 0 && extent != _benchExtent)
+        {
+            _benchZoom *= extent / _benchExtent;
+            _benchPan *= extent / _benchExtent;
+        }
+        _benchExtent = extent;
 
         bench.Pose(bones);
 
-        // ---- where every point is on screen, its colour, and the triangles that face you (far ones first) ----
+        // ---- where every point is on screen and the triangles that face you (far ones first) ----
         var view = Quaternion.CreateFromAxisAngle(Vector3.UnitX, _benchPitch) * Quaternion.CreateFromAxisAngle(Vector3.UnitY, _benchYaw);
         var origin = min + size / 2 + _benchPan;
         var meshes = bench.Meshes.Where(m => m.Kind == "face" || Config.BenchHair).ToList();
-        var lit = _benchMode == 1 ? _benchDrag : _benchPick;
         var shown = _benchView;
-        shown.Project(meshes, bench.Centre, view, origin, _benchZoom, lit, _selected == lit ? null : _selected,
-            name => !BenchTrunk.Contains(name) && Sculptor.IsEdited(name),
-            new Vector3(Theme.Accent.X, Theme.Accent.Y, Theme.Accent.Z), new Vector3(Theme.Good.X, Theme.Good.Y, Theme.Good.Z));
+        shown.ProjectGeometry(meshes, bench.Centre, view, origin, _benchZoom);
 
         // ---- what is under the mouse ----
         if (_benchMode == 0)
         {
-            _benchStack.Clear();
-            if (hovered && shown.Pick(mouse) is { } spot)
-            {
-                // every part that moves this spot, strongest first
-                var (mesh, v) = spot;
-                for (var k = 0; k < mesh.Slots; ++k)
-                {
-                    var w = mesh.Weights[v * mesh.Slots + k];
-                    var bone = mesh.BoneIndices[v * mesh.Slots + k];
-                    if (w < 0.06f || bone >= mesh.BoneNames.Length || !mesh.Known[bone])
-                        continue;
-                    var name = mesh.BoneNames[bone];
-                    var index = _benchStack.FindIndex(x => x.Bone == name);
-                    if (index >= 0)
-                        _benchStack[index] = (name, _benchStack[index].Weight + w);
-                    else
-                        _benchStack.Add((name, w));
-                }
-
-                // the head and neck hold nearly everything a little: they only count where nothing else does
-                if (_benchStack.Any(x => !BenchTrunk.Contains(x.Bone)))
-                    _benchStack.RemoveAll(x => BenchTrunk.Contains(x.Bone));
-                _benchStack.Sort((x, y) => y.Weight.CompareTo(x.Weight));
-            }
-
+            if (hovered) shown.PickParts(mouse, _benchStack);
+            else _benchStack.Clear();
             if (_benchStack.Count == 0)
-                _benchPick = null;
+                _benchPick = _benchManualPick = null;
             else
             {
-                var index = _benchStack.FindIndex(x => x.Bone == _benchPick);
-                if (index < 0)
-                    index = 0;
-                if (hovered && Held(EditorAction.CycleHit) && io.MouseWheel != 0 && _benchStack.Count > 1)
+                // Follow the strongest part across a boundary unless the user
+                // explicitly cycled to an overlapping control at this spot.
+                if (Vector2.DistanceSquared(mouse, _benchCycleAt) > 25f * s * s)
+                    _benchManualPick = null;
+                var index = _benchManualPick == null ? 0 : _benchStack.FindIndex(x => x.Bone == _benchManualPick);
+                if (index < 0) { _benchManualPick = null; index = 0; }
+                if (Held(EditorAction.CycleHit) && io.MouseWheel != 0 && _benchStack.Count > 1)
+                {
                     index = ((index + (io.MouseWheel > 0 ? -1 : 1)) % _benchStack.Count + _benchStack.Count) % _benchStack.Count;
+                    _benchCycleAt = mouse;
+                    _benchManualPick = _benchStack[index].Bone;
+                }
                 _benchPick = _benchStack[index].Bone;
             }
         }
 
         // ---- painting ----
-        draw.AddRectFilled(min, min + size, Theme.U32(new Vector4(0.10f, 0.09f, 0.11f, 1f)), 8 * s);
+        var lit = _benchMode == 1 ? _benchDrag : _benchPick;
+        shown.HighlightOpacity = Config.HighlightOpacity;
+        shown.Shade(lit, _selected, name => !BenchView.IsSupport(name) && Sculptor.IsEdited(name),
+            new Vector3(Theme.Accent.X, Theme.Accent.Y, Theme.Accent.Z), new Vector3(Theme.Good.X, Theme.Good.Y, Theme.Good.Z));
+        draw.AddRectFilled(min, min + size, Theme.U32(shown.Lighting.Background), 8 * s);
         draw.PushClipRect(min, min + size, true);
         var white = ImGui.GetFontTexUvWhitePixel();
         const int chunk = 4000;
@@ -313,15 +343,26 @@ public sealed partial class SculptWindow
             _benchDrag = null;
         }
 
-        if (hovered && _benchMode == 0 && hot is not null)
+        if (hovered && _benchMode == 0 && hot is not null && Config.ShowHints)
         {
-            var text = Label(hot);
-            if (_benchStack.Count > 1)
-                text += "\n" + string.Join("  ·  ", _benchStack.Take(6).Select(x => x.Bone == hot ? "[" + Label(x.Bone) + "]" : Label(x.Bone))) + "\n" + Loc.F("{0} + wheel · cycle overlapping areas", Config.Bindings[EditorAction.CycleHit]);
-            ImGui.SetTooltip(text + "\n" + Loc.F("Drag to shape · {0} + drag for depth · {1} for fine adjustment · {0} + wheel to resize · right-click to reset", Config.Bindings[EditorAction.Depth], Config.Bindings[EditorAction.Fine]));
+            ImGui.BeginTooltip();
+            ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + MathF.Min(360 * s, io.DisplaySize.X - 48 * s));
+            try
+            {
+                ImGui.TextColored(Theme.Accent, Label(hot));
+                if (_benchStack.Count > 1)
+                {
+                    ImGui.TextColored(Theme.Text, string.Join("  ·  ", _benchStack.Take(6).Select(x => x.Bone == hot ? "[" + Label(x.Bone) + "]" : Label(x.Bone))));
+                    ImGui.TextColored(Theme.Muted, Loc.F("{0} + wheel · cycle overlapping areas", Config.Bindings[EditorAction.CycleHit]));
+                }
+                ImGui.TextColored(Theme.Muted, Loc.F("Drag to shape · {0} + drag for depth · {1} for fine adjustment · {0} + wheel to resize · right-click to reset", Config.Bindings[EditorAction.Depth], Config.Bindings[EditorAction.Fine]));
+            }
+            finally { ImGui.PopTextWrapPos(); ImGui.EndTooltip(); }
         }
 
-        ImGui.TextColored(Theme.Faint, Loc.T("On the skin: drag shapes it. Beside it (or right button): drag turns the head · wheel zooms · middle button moves the view."));
+        var help = Loc.T("Drag to sculpt · Right drag to orbit · Wheel to zoom");
+        ImGui.TextColored(Theme.Faint, ImGui.CalcTextSize(help).X <= size.X ? help : Loc.T("Mouse controls"));
+        Tip(Loc.T("On the skin: drag shapes it. Beside it (or right button): drag turns the head · wheel zooms · middle button moves the view."));
     }
 
     /// <summary>
