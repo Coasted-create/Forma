@@ -10,6 +10,8 @@ internal sealed class LiveSurface(Plugin plugin)
     internal sealed record Result(SurfacePicker Picker, int Models, int Failed, Dictionary<string, Vector3> Anchors, double LoadMs)
     {
         internal int Unfitted { get; init; }
+        internal string[] BodyFamilies { get; init; } = [];
+        internal string[] SkinFamilies { get; init; } = [];
     }
     private Task<Result>? _pending;
     private CancellationTokenSource? _cancel;
@@ -17,6 +19,8 @@ internal sealed class LiveSurface(Plugin plugin)
     private string? _fitPath;
     private Dalamud.Plugin.Ipc.ICallGateSubscriber<string, string>? _resolve;
     private long _nextCheck;
+    internal bool WantMaterials { get; set; }
+    internal IReadOnlyList<LiveModel>? Materials { get; private set; }
     public Result? Current { get; private set; }
     public bool Loading => _pending != null;
     public string Problem { get; private set; } = "";
@@ -28,6 +32,7 @@ internal sealed class LiveSurface(Plugin plugin)
         _cancel?.Dispose();
         _pending = null;
         _signature = null;
+        Materials = null;
         _nextCheck = 0;
         Current = null;
         _cancel = null;
@@ -53,7 +58,7 @@ internal sealed class LiveSurface(Plugin plugin)
         }
         if (now < _nextCheck || address == 0) return false;
         _nextCheck = now + 1200;
-        var models = LiveModels.Read(address, out _, false);
+        var models = LiveModels.Read(address, out _, WantMaterials);
         if (models == null || models.Count == 0)
         {
             Clear();
@@ -63,11 +68,17 @@ internal sealed class LiveSurface(Plugin plugin)
         }
         var signature = models.Select(m => (m.Slot, m.Path, m.Attributes, m.Shapes, m.Wearer, m.EquipmentRace)).ToArray();
         var fitPath = models.Any(NeedsFit) ? ResolveFit() : EquipmentFit.GamePath;
-        if (_signature?.SequenceEqual(signature) == true && _fitPath == fitPath) return false;
+        if (_signature?.SequenceEqual(signature) == true && _fitPath == fitPath)
+        {
+            if (!WantMaterials) Materials = null;
+            else if (!SameMaterials(Materials, models)) Materials = models;
+            return false;
+        }
         var changed = _signature != null;
         Clear();
         _nextCheck = now + 1200;
         _signature = signature;
+        Materials = WantMaterials ? models : null;
         _fitPath = fitPath;
         var parents = bones.ToDictionary(pair => pair.Key, pair => pair.Value.Parent, StringComparer.Ordinal);
         _cancel = new CancellationTokenSource();
@@ -75,6 +86,22 @@ internal sealed class LiveSurface(Plugin plugin)
         _pending = Task.Run(() => Decode(models, path => plugin.Data.GetFile(path)?.Data, token, parents, fitPath), token);
         return changed;
     }
+    internal static bool SameMaterials(IReadOnlyList<LiveModel>? previous, IReadOnlyList<LiveModel> models)
+    {
+        if (previous == null || previous.Count != models.Count) return false;
+        for (int i = 0; i < models.Count; i++)
+        {
+            var a = previous[i].Materials;
+            var b = models[i].Materials;
+            if (a.Length != b.Length) return false;
+            for (int j = 0; j < a.Length; j++)
+            {
+                if (a[j]?.Path != b[j]?.Path || a[j] is { } x && b[j] is { } y && !x.Textures.SequenceEqual(y.Textures)) return false;
+            }
+        }
+        return true;
+    }
+
     private string ResolveFit()
     {
         try
@@ -94,6 +121,8 @@ internal sealed class LiveSurface(Plugin plugin)
     {
         var clock = Stopwatch.StartNew();
         var picker = new SurfacePicker();
+        var body = new HashSet<string>();
+        var skin = new HashSet<string>();
         var loaded = 0;
         var failed = 0;
         int remaining = ModelSource.PerCharacter;
@@ -118,6 +147,13 @@ internal sealed class LiveSurface(Plugin plugin)
                 if (data == null) { failed++; continue; }
                 remaining -= data.Length;
                 var file = MdlFile.Read(data);
+                if (kind == "body" && model.Slot is 1 or 2 or 3 or 4 or 13 or 14)
+                {
+                    // Local paths can contain private information. Only retain known
+                    // family labels. Skin materials are shared and are weaker evidence.
+                    body.UnionWith(BodyMods.In(model.Path));
+                    skin.UnionWith(BodyMods.InAll(file.Materials));
+                }
                 var count = picker.MeshCount;
                 foreach (var mesh in ModelDecode.DecodeLod0(file, model.Attributes, model.Shapes))
                 {
@@ -167,6 +203,8 @@ internal sealed class LiveSurface(Plugin plugin)
         return new(picker, loaded, failed, anchors.Where(x => x.Value.Weight > .5f)
             .ToDictionary(x => x.Key, x => x.Value.Point / x.Value.Weight), clock.Elapsed.TotalMilliseconds)
         {
+            BodyFamilies = body.Order().ToArray(),
+            SkinFamilies = skin.Order().ToArray(),
             Unfitted = models.Count(m => NeedsFit(m) && (m.Wearer != wearer || fit?.Supports(m.EquipmentRace) != true))
         };
     }

@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace Forma;
 
-internal enum StudioPose { Current, A, T }
+internal enum StudioPose { Current, A, T, Relaxed, Forward, Raised, Hips }
 
 /// <summary>Orient both arms on a copy of the posed skeleton. Keep each bone length,
 /// its current scale and relative finger rotations, including child accessory joints.
@@ -33,8 +33,22 @@ internal static class StudioRig
             var delta = from.Model.X - other.Model.X;
             if (!float.IsFinite(delta) || Math.Abs(delta) < .001f) return false;
             var outward = MathF.Sign(delta);
-            var target = pose == StudioPose.T ? new Vector3(outward, 0, 0) : new Vector3(outward, -1.12f, .08f);
-            return Align(upper, lower, target) && Align(lower, wrist, target);
+            var target = pose switch
+            {
+                StudioPose.T => new Vector3(outward, 0, 0),
+                StudioPose.Relaxed => new Vector3(outward * .24f, -1f, 0),
+                StudioPose.Forward => new Vector3(outward * .11f, -.06f, 1),
+                StudioPose.Raised => new Vector3(outward * .54f, 1, .1f),
+                StudioPose.Hips => new Vector3(outward * .72f, -1, -.4f),
+                _ => new Vector3(outward, -1.12f, .08f)
+            };
+            var forearm = pose switch
+            {
+                StudioPose.Hips => new Vector3(-outward, -.54f, .9f),
+                StudioPose.Relaxed => new Vector3(-outward * .05f, -1f, .33f),
+                _ => target
+            };
+            return Align(upper, lower, target) && Align(lower, wrist, forearm);
         }
 
         bool Align(string start, string end, Vector3 target)
@@ -46,7 +60,7 @@ internal static class StudioRig
             var direction = Vector3.Normalize(target);
             var dot = Math.Clamp(Vector3.Dot(axis, direction), -1f, 1f);
             var turn = dot < -.99999f
-                ? Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.Cross(axis, Vector3.UnitZ)), MathF.PI)
+                ? Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.Cross(axis, Math.Abs(axis.Z) > .9f ? Vector3.UnitY : Vector3.UnitZ)), MathF.PI)
                 : Quaternion.Normalize(new Quaternion(Vector3.Cross(axis, direction), 1 + dot));
             var moved = new HashSet<string>(StringComparer.Ordinal);
             var pending = new Stack<string>();

@@ -11,9 +11,23 @@ public sealed partial class SculptWindow
         internal readonly List<Vector2> Points = [];
         internal Task<IDalamudTextureWrap>? Load;
 
+        internal Task<Vector2[]>? Analysis;
+        internal int Drag = -1;
+        internal string Hint = "";
+
+        internal void ClearMarks()
+        {
+            if (Analysis != null)
+                _ = Analysis.ContinueWith(static task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            Analysis = null;
+            Points.Clear();
+            Hint = "";
+            Drag = -1;
+        }
+
         internal void Clear()
         {
-            Points.Clear();
+            ClearMarks();
             if (Load != null)
                 _ = Load.ContinueWith(static task =>
                 {
@@ -89,7 +103,7 @@ public sealed partial class SculptWindow
         if (body != _bodyMatch)
         {
             _bodyMatch = body;
-            _example.Points.Clear();
+            _example.ClearMarks();
             _currentPhoto.Clear();
             _omitGuides.Clear();
         }
@@ -124,6 +138,13 @@ public sealed partial class SculptWindow
         {
             Wrapped(Theme.Warn, Loc.T("The preview changed. Capture again before matching."));
             return;
+        }
+        var match = ReferenceFit.Similarity(guides, _example.Points, _currentPhoto.Points);
+        if (match.Count > 0)
+        {
+            ImGui.ProgressBar(match.Score, new(-1, ImGui.GetFrameHeight()),
+                Loc.F("Proportion match  {0:0}%  ·  {1} spans", match.Score * 100, match.Count));
+            Tip(Loc.T("Mean of the shorter divided by the longer normalized span. This measures only your marks."));
         }
         var proposed = ReferenceFit.Suggest(guides, _example.Points, _currentPhoto.Points);
         if (proposed.Count == 0)
@@ -176,15 +197,33 @@ public sealed partial class SculptWindow
             var start = p + (box - size) / 2;
             draw.AddImage(image.Handle, start, start + size);
             var local = ImGui.GetIO().MousePos - start;
-            if (ImGui.IsItemClicked(ImGuiMouseButton.Left) && _referenceImport == null && points.Count < guides.Length * 2 &&
+            if (ImGui.IsItemClicked(ImGuiMouseButton.Left) && _referenceImport == null && photo.Analysis == null &&
                 local.X >= 0 && local.Y >= 0 && local.X <= size.X && local.Y <= size.Y)
-                points.Add(local / scale);
+            {
+                photo.Drag = -1;
+                float nearest = 9 * s;
+                for (int i = 0; i < points.Count; i++)
+                {
+                    var distance = Vector2.Distance(points[i] * scale, local);
+                    if (distance < nearest) { nearest = distance; photo.Drag = i; }
+                }
+                if (photo.Drag < 0 && points.Count < guides.Length * 2)
+                {
+                    photo.Drag = points.Count;
+                    points.Add(local / scale);
+                }
+            }
+            if (!ImGui.IsItemActive()) photo.Drag = -1;
+            if (photo.Drag >= 0 && photo.Drag < points.Count && ImGui.IsMouseDragging(ImGuiMouseButton.Left, 1))
+                points[photo.Drag] = Vector2.Clamp(local, Vector2.Zero, size) / scale;
             for (int i = 0; i < points.Count; ++i)
             {
                 var at = start + points[i] * scale;
                 if (i % 2 == 1) draw.AddLine(start + points[i - 1] * scale, at, Theme.U32(Theme.Accent), 2 * s);
                 draw.AddCircleFilled(at, 4 * s, 0xFF131619);
-                draw.AddCircleFilled(at, 2.6f * s, Theme.U32(Theme.Accent));
+                var near = Vector2.Distance(local, points[i] * scale) < 8 * s;
+                draw.AddCircleFilled(at, (near ? 4 : 2.6f) * s, Theme.U32(near ? Theme.Warn : Theme.Accent));
+                if (near && ImGui.IsItemHovered()) Tip(Loc.T(guides[i / 2].Label));
             }
         }
         else if (!source && photo.Load == null)
@@ -194,11 +233,12 @@ public sealed partial class SculptWindow
             : !photo.Load.IsCompleted ? Loc.T("Loading…") : !photo.Load.IsCompletedSuccessfully ? Loc.T("Image unavailable. Check the file or framing.")
             : points.Count < guides.Length * 2 ? $"{points.Count / 2 + 1}/{guides.Length}  ·  " + ReferencePrompt(_bodyMatch, points.Count) : Loc.T("Complete");
         ImGui.TextColored(photo.Load?.IsCompletedSuccessfully == true && points.Count < guides.Length * 2 ? Theme.Accent : Theme.Text, label);
+        DetectButtons(photo);
         ImGui.PopTextWrapPos();
-        ImGui.BeginDisabled(points.Count == 0);
+        ImGui.BeginDisabled(points.Count == 0 || photo.Analysis != null);
         if (ImGui.SmallButton(Loc.T("Undo point")) && points.Count > 0) points.RemoveAt(points.Count - 1);
         ImGui.SameLine();
-        if (ImGui.SmallButton(Loc.T("Clear marks"))) points.Clear();
+        if (ImGui.SmallButton(Loc.T("Clear marks"))) photo.ClearMarks();
         ImGui.EndDisabled();
         ImGui.EndGroup();
         ImGui.PopID();

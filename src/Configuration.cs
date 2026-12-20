@@ -13,6 +13,10 @@ public sealed class Configuration : IPluginConfiguration
     public string Language { get; set; } = "auto";
     [JsonProperty] internal AssistantApp PreferredAssistant { get; set; }
     public string AssistantStyle { get; set; } = "";
+    public string AvoidStyle { get; set; } = "";
+    public int PreferredIntensity { get; set; } = 35;
+    [JsonProperty] internal List<DesignBrief> Briefs { get; set; } = [];
+    [JsonProperty] internal List<BoneGroup> BoneGroups { get; set; } = [];
     public Vector3 Accent { get; set; } = new(.36f, .84f, .78f);
     public bool Natural { get; set; } = true;
     public bool Symmetry { get; set; } = true;
@@ -56,6 +60,12 @@ public sealed class Configuration : IPluginConfiguration
         Bindings ??= [];
         AsymmetricRegions ??= [];
         AssistantStyle = CleanStyle(AssistantStyle);
+        AvoidStyle = CleanStyle(AvoidStyle);
+        PreferredIntensity = Math.Clamp(PreferredIntensity, 5, 100);
+        BoneGroups = BoneGroup.Normalize(BoneGroups);
+        Briefs = (Briefs ?? []).Where(b => b != null && !string.IsNullOrWhiteSpace(b.Name))
+            .Select(b => DesignBrief.Create(b.Name, b.Style, b.Avoid, b.Intensity))
+            .Where(b => b.Name.Length > 0).DistinctBy(b => b.Name, StringComparer.OrdinalIgnoreCase).Take(24).ToList();
         if (!Enum.IsDefined(LastMode)) LastMode = EditorMode.Direct;
         if (!Enum.IsDefined(PreferredAssistant)) PreferredAssistant = AssistantApp.Codex;
         if (!Enum.IsDefined(DefaultMode)) DefaultMode = EditorMode.Direct;
@@ -81,6 +91,7 @@ public sealed class Configuration : IPluginConfiguration
             p.Radius = Finite(p.Radius, .002f, .4f, .04f);
             p.Strength = Finite(p.Strength, .01f, 1, .65f);
             p.Hardness = Finite(p.Hardness, 0, 1, .35f);
+            p.Smoothing = Finite(p.Smoothing, 0, 1, .4f);
             p.Spread = Finite(p.Spread, 0, 1, .45f);
             p.LockedAxes &= 7;
             p.Custom &= Tools.Surface | Tools.Points | Tools.Gizmo | Tools.Brush | Tools.Sliders | Tools.Expert | Tools.Smart;

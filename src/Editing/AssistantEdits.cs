@@ -6,7 +6,7 @@ namespace Forma;
 
 internal sealed record AssistantBone(string Name, Vector3 MoveMm, Vector3 TurnDeg, Vector3 ScalePct, bool Mirror);
 internal sealed record AssistantEdit(string Title, Dictionary<string, float> Sliders, List<AssistantBone> Bones,
-    Guid? LayerId = null, float? Strength = null, bool Replace = false, bool Choose = false, AssistantEdit[]? Variants = null);
+    Guid? LayerId = null, float? Strength = null, bool Replace = false, bool Choose = false, AssistantEdit[]? Variants = null, bool Relative = false);
 
 public sealed partial class Sculptor
 {
@@ -16,6 +16,8 @@ public sealed partial class Sculptor
     private readonly Queue<(Guid Id, string Content)> _assistantPermissions = new();
     internal int AssistantGrantRevision { get; private set; }
     internal string AssistantStyle => Config.AssistantStyle;
+    internal string DesignKey => $"{Config.AssistantStyle}\n{Config.AvoidStyle}\n{Config.PreferredIntensity}\n{RefinementNote}";
+    internal string RefinementNote { get; set; } = "";
     internal static bool IsAssistantLayer(EditLayer layer) => layer.Name.StartsWith("Assistant · ", StringComparison.Ordinal)
         || layer.Name.StartsWith("Codex · ", StringComparison.Ordinal);
 
@@ -55,6 +57,7 @@ public sealed partial class Sculptor
     private void ClearAssistantPermissions()
     {
         _assistantPermissions.Clear();
+        RefinementNote = "";
         ++AssistantGrantRevision;
     }
 
@@ -84,6 +87,11 @@ public sealed partial class Sculptor
     internal void DescribeAssistantLayers(JObject reply)
     {
         reply["style"] = AssistantStyle;
+        reply["designer"] = new JObject
+        {
+            ["avoid"] = Config.AvoidStyle, ["preferredIntensityPercent"] = Config.PreferredIntensity,
+            ["feedback"] = RefinementNote, ["relativeSliderLimit"] = .25
+        };
         reply["review"] = JToken.FromObject(ShapeReview());
         reply["activeSliders"] = JObject.FromObject(Sliders.Select(s => (s.Key, Sum: SliderSum(Document, s.Key)))
             .Where(s => s.Sum != 0).ToDictionary(s => s.Key, s => s.Sum));
@@ -133,6 +141,10 @@ public sealed partial class Sculptor
         if (_actor is not { IsLocal: true } actor || actor != Local || _preview.Base?.Actor != actor)
             return "The local character has changed.";
         if (!Valid(edit)) return "Invalid title or edit values.";
+        if (edit.Relative && (edit.LayerId == null || edit.Variants != null || edit.Replace || edit.Choose ||
+            edit.Bones.Count != 0 || edit.Strength != null || edit.Sliders.Count == 0 ||
+            edit.Sliders.Values.Any(v => !float.IsFinite(v) || Math.Abs(v) is < .0001f or > .25f)))
+            return "Relative refinement requires a managed layer and only slider deltas up to 0.25.";
         if (Document.Layers.Count + (edit.Variants?.Length ?? (edit.LayerId == null ? 1 : 0)) > LayerDocument.Limit)
             return "The layer limit has been reached.";
 
@@ -151,7 +163,7 @@ public sealed partial class Sculptor
                 var outputs = new List<JObject>();
                 foreach (var item in variants)
                 {
-                    if (!Valid(item) || item.LayerId != null || item.Variants != null || item.Choose || item.Replace ||
+                    if (!Valid(item) || item.Relative || item.LayerId != null || item.Variants != null || item.Choose || item.Replace ||
                         grant.Any(l => l.Name == Prefix + item.Title)) return "Invalid or duplicate alternative.";
                     var layer = new EditLayer { Name = Prefix + item.Title, VariantGroup = group };
                     if (!candidate.Add(layer)) return "Could not add an alternative.";
@@ -185,6 +197,11 @@ public sealed partial class Sculptor
                     else
                     {
                         if (!target.Visible) return "Activate the alternative before refining it.";
+                        if (edit.Relative)
+                        {
+                            var absolute = edit.Sliders.ToDictionary(p => p.Key, p => p.Value + target.Sliders.GetValueOrDefault(p.Key));
+                            edit = edit with { Sliders = absolute, Relative = false };
+                        }
                         if (edit.Replace) target.Clear();
                         if (WriteEdit(edit, target, true) is { } problem) return problem;
                         grant.Add(target);

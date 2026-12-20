@@ -125,6 +125,22 @@ internal static class AssistantEditTests
             e.AssistantManaged(e.Layer) && e.AssistantManaged(LayerDocument.Parse(e.Document.Snapshot()).Current));
         var id = e.Layer.Id;
         var hand = e.Layer.Hand.ToString();
+        var step = Nose("A bit softer", -.08f) with { LayerId = id, Relative = true };
+        Reject("relative without id", step with { LayerId = null });
+        Reject("relative replacement", step with { Replace = true });
+        Reject("relative change above a quarter", step with { Sliders = new() { ["nose"] = -.26f } });
+        check("designer: relative refinement changes the existing layer in place",
+            e.ApplyAssistant(step) == null && Math.Abs(e.SliderValue("nose") - .17f) < .00001f && e.Layer.Id == id && e.Layer.Hand.ToString() == hand);
+        e.Undo();
+        var pair = new DesignerPair();
+        pair.Add("face", [1]); pair.Add("face", [2]); pair.Add("face", [3]);
+        check("designer: compare first with most recent matching shot", pair.Before!.Jpeg[0] == 1 && pair.After!.Jpeg[0] == 3);
+        pair.Add("body", [4]);
+        check("designer: new scope clears comparison", pair.Before.Jpeg[0] == 4 && pair.After == null);
+        var config = new Configuration { PreferredIntensity = 220, Briefs = [new("Name##", "Elegant", "Nose", 2), new("NAME", "B", "C", 100)] };
+        config.Migrate();
+        check("designer: preference bounds and duplicate names", config.PreferredIntensity == 100 &&
+            config.Briefs.Single() == new DesignBrief("Name", "Elegant", "Nose", 5));
         var patch = Nose("Correction", -.2f) with { LayerId = id };
         check("refine: in-place absolute values preserve hand transforms and layer identity",
             e.ApplyAssistant(patch) == null && e.Layer.Id == id && e.Layer.Hand.ToString() == hand &&

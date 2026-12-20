@@ -9,6 +9,11 @@ public sealed partial class SculptWindow
 {
     private bool _bodyStudioOpen, _studioFailure, _studioHair = true, _studioPoseApplied = true;
     private BodyStudioFeed? _studioFeed;
+    private bool _studioTextures;
+    private StudioBackdrop _backdrop;
+    private float _studioRim = 16, _studioWarmth;
+    private IReadOnlyList<Model.LiveModel>? _studioSource;
+    private int _texturedCount, _visibleCount;
     private IDalamudTextureWrap? _studioTexture;
     private StudioLighting _studioLight = StudioLighting.Soft;
     private StudioPose _studioPose;
@@ -24,7 +29,7 @@ public sealed partial class SculptWindow
             if (_bodyStudioOpen) CloseBodyStudio();
             else _bodyStudioOpen = true;
         }
-        Tip(Loc.T("Inspect the whole figure in clay. Studio poses and lighting only affect this window."));
+        Tip(Loc.T("Inspect your character in clay or with local textures. Studio poses and lighting only affect this window."));
     }
 
     private void CloseBodyStudio()
@@ -37,8 +42,7 @@ public sealed partial class SculptWindow
 
     private void DropStudioFrame()
     {
-        _studioFeed?.Dispose();
-        _studioFeed = null;
+        ResetStudioMaterials();
         _studioHiddenSlots = 0;
         _studioHair = true;
         _studioTexture?.Dispose();
@@ -47,6 +51,14 @@ public sealed partial class SculptWindow
         _studioPoseApplied = true;
         _studioOmitted = 0;
         FitBodyStudio();
+    }
+
+    private void ResetStudioMaterials()
+    {
+        _studioFeed?.Dispose();
+        _studioFeed = null;
+        _studioSource = null;
+        _visibleCount = _texturedCount = 0;
     }
 
     private void FitBodyStudio()
@@ -118,6 +130,10 @@ public sealed partial class SculptWindow
         {
             StudioPose.A => Loc.T("A-pose"),
             StudioPose.T => Loc.T("T-pose"),
+            StudioPose.Relaxed => Loc.T("Relaxed"),
+            StudioPose.Forward => Loc.T("Arms forward"),
+            StudioPose.Raised => Loc.T("Raised arms"),
+            StudioPose.Hips => Loc.T("Bent elbows"),
             _ => Loc.T("Live pose")
         };
         float right = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
@@ -140,10 +156,41 @@ public sealed partial class SculptWindow
         if (ImGui.Button(Loc.T("Light"))) ImGui.OpenPopup("##bodyLight");
         if (ImGui.BeginPopup("##bodyLight"))
         {
-            try { _studioLight = DrawStudioLighting(s, _studioLight); }
+            try
+            {
+                _studioLight = DrawStudioLighting(s, _studioLight);
+                ImGui.SetNextItemWidth(168 * s);
+                ImGui.SliderFloat(Loc.T("Rim light"), ref _studioRim, 0, 110, "%.0f", ImGuiSliderFlags.AlwaysClamp);
+                ImGui.SetNextItemWidth(168 * s);
+                ImGui.SliderFloat(Loc.T("Warmth"), ref _studioWarmth, -1, 1, "%.2f", ImGuiSliderFlags.AlwaysClamp);
+                ImGui.SetNextItemWidth(168 * s);
+                if (ImGui.BeginCombo(Loc.T("Background"), Loc.Name(_backdrop)))
+                {
+                    foreach (var value in Enum.GetValues<StudioBackdrop>())
+                        if (ImGui.Selectable(Loc.Name(value), value == _backdrop)) _backdrop = value;
+                    ImGui.EndCombo();
+                }
+                if (ImGui.Button(Loc.T("Reset lighting")))
+                {
+                    _studioRim = 16;
+                    _studioWarmth = 0;
+                    _backdrop = StudioBackdrop.Plain;
+                    _studioLight = StudioLighting.Soft;
+                }
+            }
             finally { ImGui.EndPopup(); }
         }
         DrawStudioParts(current.Picker.StudioParts, right, gap, s);
+        if (ImGui.Checkbox(Loc.T("Textures"), ref _studioTextures)) ResetStudioMaterials();
+        Tip(Loc.T("Local material preview. Game dyes, shaders and character colors can differ. Unsupported meshes stay in clay."));
+        var source = _studioTextures ? _surface.Materials : null;
+        if (!ReferenceEquals(_studioSource, source)) ResetStudioMaterials();
+        if (_studioTextures)
+        {
+            ImGui.SameLine();
+            ImGui.TextColored(_texturedCount == 0 ? Theme.Warn : Theme.Muted, _visibleCount == 0 || source == null
+                ? Loc.T("Loading…") : Loc.F("{0}/{1} textured meshes", _texturedCount, _visibleCount));
+        }
 
         if (!_studioPoseApplied) Wrapped(Theme.Warn, Loc.T("Arm joints unavailable. Showing the live pose."));
         if (current.Unfitted != 0)
@@ -175,10 +222,15 @@ public sealed partial class SculptWindow
             }
         }
 
-        _studioFeed ??= new BodyStudioFeed(current.Picker, Sculptor.Rest);
+        if (_studioFeed == null)
+        {
+            _studioSource = source;
+            _studioFeed = new BodyStudioFeed(current.Picker, Sculptor.Rest, source == null ? null :
+                token => StudioMaterials.Load(source, path => _plugin.Data.GetFile(path)?.Data, token));
+        }
         var (w, h) = BodyStudioView.Resolution(size, scrolling || ImGui.IsItemActive());
         var view = new BodyStudioView(w, h, _studioYaw, _studioPitch, _studioPan, _studioZoom,
-            _studioPose, _studioLight, _studioHair, _studioFit, _studioHiddenSlots);
+            _studioPose, _studioLight, _studioHair, _studioFit, _studioHiddenSlots, _backdrop, _studioRim, _studioWarmth);
         _studioFeed.Update(view, bones, Environment.TickCount64, UploadStudio);
         var draw = ImGui.GetWindowDrawList();
         if (_studioTexture is { } texture) draw.AddImage(texture.Handle, min, min + size);
@@ -254,6 +306,8 @@ public sealed partial class SculptWindow
         var texture = CreateStudioTexture(_plugin, frame);
         _studioTexture?.Dispose();
         _studioTexture = texture;
+        _texturedCount = frame.Textured;
+        _visibleCount = frame.Visible;
         _studioOmitted = frame.Omitted;
         _studioPoseApplied = frame.PoseApplied;
     }

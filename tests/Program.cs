@@ -230,6 +230,7 @@ AssistantEditTests.Run(Check);
 CharacterFramingTests.Run(Check);
 CharacterPictureTests.Run(Check);
 ReferenceClipboardTests.Run(Check);
+PortraitMarkTests.Run(Check);
 if (args.Contains("--pipe")) PreviewPipeTests.Run(Check);
 SurfaceTests.Run(Check, args);
 ContractTests.Run(Check, args);
@@ -238,6 +239,7 @@ var scratch = Directory.CreateTempSubdirectory("Forma-tests-");
 try
 {
     SessionTests.Run(Check, scratch.FullName);
+ClosetBridgeTests.Run(Check, scratch.FullName);
     StudioWorkflowTests.Run(Check, scratch.FullName);
     ChatPreviewTests.Run(Check, scratch.FullName, args);
     AssistantWorkspaceTests.Run(Check, scratch.FullName, args);

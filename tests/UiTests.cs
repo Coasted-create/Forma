@@ -195,7 +195,7 @@ internal static unsafe class UiTests
                         Frame();
                         ok &= Frame(language + "-" + width + "-" + panel) > 400;
                     }
-                    check($"UI: {language} {wide}x{tall}, six modes and seven panels", ok);
+                    check($"UI: {language} {wide}x{tall}, six modes and eleven panels", ok);
                     var setup = typeof(SculptWindow).GetField("_assistantOpen", Private)!;
                     typeof(SculptWindow).GetField("_assistantScan", Private)!.SetValue(window,
                         Task.FromResult(found));
@@ -212,7 +212,7 @@ internal static unsafe class UiTests
                                 _ => AssistantOutcome.Desktop
                             };
                             typeof(SculptWindow).GetField("_assistantLaunch", Private)!.SetValue(window, index == 1 ? null :
-                                Task.FromResult(new AssistantLaunch($@"C:\Users\Player\AppData\Local\Forma\Assistant\{app}-2.3.2",
+                                Task.FromResult(new AssistantLaunch($@"C:\Users\Player\AppData\Local\Forma\Assistant\{app}-2.9.0",
                                     outcome, app == AssistantApp.ClaudeDesktop ? DesktopInstall.Installed : null)));
                             Frame();
                             ok &= Frame($"{language}-{width}-Assistant-{app}-{index}") > 400;

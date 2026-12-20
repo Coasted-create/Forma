@@ -1,4 +1,4 @@
-<!-- Modified for the private Forma fork of Sculpt+ -->
+<!-- Modified for the Forma fork of Sculpt+ -->
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
@@ -12,8 +12,8 @@
     <RootNamespace>Forma</RootNamespace>
     <Authors>Forma contributors</Authors>
     <Description>Forma live character editor. Based on Sculpt+ by Coasted-create and contributors.</Description>
-    <Version>2.3.2.0</Version>
-    <InformationalVersion>2.3.2-private</InformationalVersion>
+    <Version>2.9.0.0</Version>
+    <InformationalVersion>2.9.0</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Deterministic>true</Deterministic>
     <PathMap>$(MSBuildProjectDirectory)=/_/Forma</PathMap>

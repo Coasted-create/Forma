@@ -1,8 +1,8 @@
-# Forma 2.3.2-dev · Codex, Claude Code and Claude Desktop
+# Forma 2.9.0-dev · Codex, Claude Code and Claude Desktop
 
 ## Quick start
 
-Extract `Forma-2.3.2-dev.zip` and follow the [installation instructions](../README.md#manual-installation-and-first-steps). Install PowerShell 7 and sign in to your chosen app on the same PC under the same Windows account. Forma needs no login credentials.
+Extract `Forma-2.9.0-dev.zip` and follow the [installation instructions](../README.md#manual-installation-and-first-steps). Install PowerShell 7 and sign in to your chosen app on the same PC under the same Windows account. Forma needs no login credentials.
 
 1. Open `/forma`, choose **Start live editing** or **Restore draft**, then open **Settings → AI Assistant setup**.
 2. Select your app and grant only the permissions you want. **Assistant · automatic previews this session** enables editing. **Share face on request** allows images. Full-body views and automatic angles are optional.
@@ -49,7 +49,17 @@ Share only the original ZIP. Workspaces contain machine-specific paths. Each per
 - **Local check passes but tools are missing.** Check project trust and MCP status in the app. Use **Manual setup** to open the specified project in Codex or Claude Code. Check the Claude Desktop entry and restart the app completely. A browser-only session on another PC cannot reach this local connection.
 - **Session or revision changed.** Check status and visible layers again. An edit may have arrived before disconnection.
 
+## Designer and combined styling
+
+**Designer** keeps named briefs in Forma's configuration. A brief stores desired style, things to avoid and preferred intensity. Only the active preferences and current feedback are included in authorized control results. Use masks for features that must stay unchanged. Style guidance is advisory.
+
+**Side by side** can capture two local views manually. **Compare requested assistant views** pins the first matching view and compares it with the most recent view. A change of angle, scope or facial feature starts a new pair. Disconnecting clears the followed pair. Closing the editor clears local images. Nothing can retract results already delivered to a client.
+
+For character and wardrobe work in one chat, use the newly generated **Forma Closet 2.0** project. Open `/formacloset setup`. Grant only the actions needed on each side. The paired client uses `closet_view` for permitted character crops and `closet_designer` for status, controls, previews and undo. A selected outfit can also hold a specific version of a saved shape through `closet_shapes` and `closet_configure`. Shape previews require the wardrobe permission under `/forma closet`. Saving and keeping remain in the plugin UI.
+
 ## Refine specific layers
+
+A small follow-up can use `relative=true`, an authorized `layerId`, a title and slider deltas between −0.25 and 0.25. For example, `{"title":"Softer contour","layerId":"<current managed layer>","relative":true,"sliders":{"hips":0.02}}` is the edit payload. Include the current editor session and revision in the tool call. Use only keys returned by controls. An edit that exceeds a limit is rejected in full.
 
 Editing permission exposes `style`, `review`, `activeSliders`, `perControlSliderRanges` and `assistantLayers` in `forma_controls`. Only `managed` indicates direct edit access. Individually authorize older or manually modified `Assistant ·` or `Codex ·` layers under **Layers**. Disconnecting or loading a preset revokes this access.
 

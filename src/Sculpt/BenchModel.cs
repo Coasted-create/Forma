@@ -35,6 +35,8 @@ internal readonly record struct StudioLighting(float Direction, float Elevation,
 public sealed class BenchMesh
 {
     internal int Slot = -1;
+    internal int MaterialIndex;
+    internal float[] Uvs = [];
     public string Kind = "face";                       // "face", "hair", "body" or "extra"
     public Vector3[] Rest = Array.Empty<Vector3>();    // as stored
     public Vector3[] Now = Array.Empty<Vector3>();     // with the pose and the sculpt, head upright

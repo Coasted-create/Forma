@@ -1,4 +1,4 @@
-# Forma 2.3.2 · Development build
+# Forma 2.9.0 · Development build
 
 ## Install via Dalamud
 
@@ -16,34 +16,54 @@ This development build targets Dalamud API 15, game version `2026.11.25.0000.000
 
 In-game validation is pending. Read the [quick in-game checklist](docs/IN_GAME_TEST.md) before you start.
 
-## Reference images in 2.3.2
+## What changed in 2.9
 
-Open **Camera → Match a reference**. Select **Browse files**, drag a single JPG or PNG from Explorer onto the left pane, or copy a picture and click **Paste image**. **Ctrl+V** works while this window has focus. You can also paste a local path and press Enter. Files may be up to 16 MB. A screenshot from **Win+Shift+S** works directly from the clipboard.
+This release brings the 2.4–2.9 work together. Existing drafts and preset versions stay in their own library. For a first session, open `/forma` and select **Start with a guided tour**. In the editor, **Guide** opens the same tasks and **?** explains the current section. Short windows use two menus for the mode and section.
+
+| Goal | Where to start |
+| --- | --- |
+| Match facial proportions | In **Reference**, load two front views and choose **Auto-mark face** on each. Check the marks, especially around makeup and hair. If needed, place both pupils first and select **Find remaining marks**. Drag any point to correct it. The comparison measures proportions and cannot predict a likeness. |
+| Inspect your model | In **Studio → Open body studio**, enable **Textures**. Inspect the mesh count, switch lighting and background, try a pose or hide a piece. Unsupported materials use a neutral fallback. Game shaders, hair transparency and dyes can look different. |
+| Refine a look | In **Designer**, save named style preferences, set the intensity, describe what to avoid and add feedback. Capture A and B locally or opt into comparing the first and latest matching assistant views. |
+| Edit a specific region | Choose an area or use **Tools → Custom bone groups** in a surface, point or precision mode. Build a group from selected points, a feature and its mirrored partners. Focus it before sculpting. Masks and symmetry still apply. |
+| Check a different rig | Inspect **Settings → Compatibility and performance**. Model and skin tags are clues. In **Presets**, review unavailable controls, choose replacement bones and use **Save compatible copy**. Unmapped edits can be omitted from that copy. The source stays intact. |
+
+## Use Forma with Forma Closet
+
+1. Install [Forma Closet](https://github.com/Coasted-create/FormaCloset) from the same feed. It needs Penumbra and Glamourer. Either plugin can run on its own.
+2. Save a whole-character preset in Forma. Open `/forma closet` and enable **Allow wardrobe IPC to wear saved shapes**. This allows local wardrobe plugins to check model tags and list, preview and wear saved shapes. It stays off by default.
+3. Pick a look in Closet, select the Forma preset and revision, then **Try on**. A linked preview pauses the current editing layers. **Revert** brings the draft back. **Save** records a reference to the preset with the outfit. It does not duplicate or export your shape.
+4. Only confirm **Keep** when you want the active Penumbra collection and Glamourer equipment changed and the preset remembered for this character. If Forma is open, it returns to your draft first and wears the saved shape when you close the editor. Undo in Closet checks the same character, collection and shape revision.
+5. For a combined chat, open `/formacloset setup` and prepare a fresh Closet client project. Enable the matching view or edit permissions in Forma and in Closet. [See the combined workflow](https://github.com/Coasted-create/FormaCloset/blob/main/docs/STYLIST.md). End the linked try-on before asking for edits to the underlying draft.
+
+## Reference images
+
+Open **Reference → Match a reference**. Select **Browse files**, drag a single JPG or PNG from Explorer onto the left pane, or copy a picture and click **Paste image**. **Ctrl+V** works while this window has focus. You can also paste a local path and press Enter. Files may be up to 16 MB. A screenshot from **Win+Shift+S** works directly from the clipboard.
 
 For a nose comparison, start with two straight-on views. Click **Capture current view** for your character. In each picture click the two pupil centres, then the outer edges of the nostrils. The eye spacing sets the scale. Review the nose-width suggestion, choose a strength and press **Try on a new layer**. No adjustment is applied until you choose it. See **How it works** for the body workflow.
 
-## Body Studio fix in 2.3.1
+## Inspect body parts
 
-The studio excludes the game's low-detail duplicate body. Shared equipment is fitted to the character's skeleton before posing, picking and measurement. **Camera → Open body studio → Parts** lets you inspect individual pieces. A hidden piece can include skin. **Show all** restores the preview. Neither action changes your outfit.
+The studio excludes the game's low-detail duplicate body. Shared equipment is fitted to the character's skeleton before posing, picking and measurement. **Studio → Open body studio → Parts** lets you inspect individual pieces. A hidden piece can include skin. **Show all** restores the preview. Neither action changes your outfit.
 
-## New in 2.3
+## Common tasks
 
-This development build combines the 1.7–2.3 milestones. Keep the existing Dalamud path. After a reload, open `/forma` and choose **Restore draft** to continue a previous session. Open the **AI** setup again to prepare the new version of the Codex or Claude workspace. Existing projects keep their old tools. For Claude Desktop use the setup button and restart the app.
+Keep the existing Dalamud path when updating a development copy. After a reload, open `/forma` and choose **Restore draft** to continue a previous session. Open the **AI** setup again to prepare the new version of the Codex or Claude workspace. Existing projects keep their old tools. For Claude Desktop use the setup button and restart the app.
 
 | What you want to do | Where to start |
 |---|---|
 | Refine a previous edit | **Layers → Allow assistant to refine this layer** for a restored or manually changed assistant layer. New assistant edits can be refined within this session. Each change supports undo. |
 | Compare proposals | Ask for two to four variations, then choose one in **Layers → Compare variations**. Under **Settings → Style and protected features**, select styles, enter custom guidance or mask areas. Masks also constrain manual tools. |
 | Compare portraits | Enable face sharing and automatic angles. Ask for the same feature and angle before and after the edit. The client reports whether it reused the lens. Front, both three-quarter views and both profiles are supported. |
-| Review changes | **Camera → Character review** shows joint distances, left/right differences and stacked edits. Scan for intersections and pin widths, then scan again in the same pose. The scan lists geometric crossings between meshes, including intentional seams. Expressions are measured over six seconds using available skin landmarks. |
-| Inspect the entire model | **Camera → Open body studio** shows a live clay preview. Drag to orbit, use the wheel to zoom and middle-drag to pan. Change the light, backdrop and arm pose without changing the in-game animation. |
-| Work from a photo | **Camera → Match a reference**. Load a local JPG or PNG and capture the current character from the front. Mark the same pairs of points in both images, starting with pupil spacing or total height. Review the suggested slider changes, choose a strength and try them on a new layer. The fit is approximate and uses the available rig. These two pictures stay local. |
+| Review changes | **Studio → Character review** shows joint distances, left/right differences and stacked edits. Scan for intersections and pin widths, then scan again in the same pose. The scan lists geometric crossings between meshes, including intentional seams. Expressions are measured over six seconds using available skin landmarks. |
+| Inspect the entire model | **Studio → Open body studio** shows a live preview in clay or with local textures. Drag to orbit, use the wheel to zoom and middle-drag to pan. Change the light, backdrop and arm pose without changing the in-game animation. |
+| Work from a photo | **Reference → Match a reference**. Load a local JPG or PNG and capture the current character from the front. Mark the same pairs of points in both images, starting with pupil spacing or total height. Review the suggested slider changes, choose a strength and try them on a new layer. The fit is approximate and uses the available rig. These two pictures stay local. |
 | Sculpt one area | Pick a feature in **Direct** or **Sculpt**, then use **Isolate surface**. Check symmetry before dragging. **Pinch**, **Spread** and **Relax** augment the brushes. Select **Feature** to keep lids and lips separate. |
 | Reuse one feature | Choose a **Save scope** in **Presets**, or select a full preset and open **Mix a feature**. Choose the grid icon for larger pictures. Compare historical versions with the live preview via **Compare versions** and hold **A/B**. |
 
 ## Quick start · Codex, Claude Code and Claude Desktop
 
-1. Extract **Forma-2.3.2-dev.zip** in full. Enable Customize+ 2.2.1.3 and add the exact path to `Forma.dll` to Dalamud’s development plugin paths. Keep only one copy active. The assistant uses PowerShell 7 and a local app under the same Windows account.
+1. Extract **Forma-2.9.0-dev.zip** in full. Enable Customize+ 2.2.1.3 and add the exact path to `Forma.dll` to Dalamud’s development plugin paths. Keep only one copy active. The assistant uses PowerShell 7 and a local app under the same Windows account.
 2. In the normal game world, open `/forma`, choose **Start live editing** or **Restore draft**, then click **AI** on the toolbar or **Settings → AI Assistant setup**. Choose your app. Enable **Assistant · automatic previews this session** for edits. Face, full body and automatic camera access are optional. Forma checks the local connection automatically.
 3. Use the button for your app. Review any project trust and Forma MCP approval prompts yourself.
 
@@ -75,10 +95,10 @@ You frame `Current` yourself, including when using [Cammy](https://github.com/Un
 
 Enable **Allow automatic camera angles** to request any of eight fixed full-body views, such as a back view. If needed, Forma temporarily adjusts the field of view, pitch and camera distance. It captures only a valid frame containing the whole character and then restores the camera. Drag to cancel. Your zoom input takes priority.
 
-## Tips for the 2.3 tools
+## Editing tips
 
 - For expression measurements, use an active animation with surface landmarks. Hair and seams may intersect intentionally.
-- Body Studio offers three arm poses. In reference matching, mark pupil centers or crown to sole first, then follow the displayed order for the remaining measurements.
+- Body Studio offers the live pose and six arm poses. In reference matching, mark pupil centers or crown to sole first, then follow the displayed order for the remaining measurements.
 - Isolating a surface keeps symmetry active. **Feature** can limit the brush to a single eyelid. **Connected** includes adjacent joints.
 - Partial presets contain only the saved values for the chosen feature. This also applies when creating a Customize+ template.
 
@@ -95,17 +115,17 @@ Choose **Direct → Anatomy → Whole face**. Hover over the nose bridge, cheek,
 
 ## Face Studio and camera
 
-**Camera → Open face studio** displays a rotatable clay model of your head. Under **Light**, choose soft, side or overhead lighting. Adjust direction, elevation, fill and background separately. Lighting affects only the studio. Dragging the skin edits the live character preview. **Fit** recenters the head at the same angle.
+**Studio → Open face studio** displays a rotatable clay model of your head. Under **Light**, choose soft, side or overhead lighting. Adjust direction, elevation, fill and background separately. Lighting affects only the studio. Dragging the skin edits the live character preview. **Fit** recenters the head at the same angle.
 
 **Camera → Frame face** points the game camera at the face. Right-click to preserve the viewing angle. **Save view** and **Recall** store and retrieve a view for this session. **Normal camera** restores the original view and clears the saved one.
 
 ## Update an existing development installation
 
-Keep the existing Dalamud path. Stop any preview with `/forma stop`. Back up the previous build outside the watched folder and update the files in the registered directory. With automatic reloading enabled, Dalamud reloads Forma when the DLL changes.
+Keep the existing Dalamud path. Stop any preview with `/forma stop`. Back up the previous build outside the watched folder and update the files in the registered directory. Disable the development plugin before replacing the DLL and matching manifest, then enable it again.
 
 ## Manual installation and first steps
 
-1. Extract the entire `Forma-2.3.2-dev.zip` archive. Keep `Forma.dll` and `Forma.json` together.
+1. Extract the entire `Forma-2.9.0-dev.zip` archive. Keep `Forma.dll` and `Forma.json` together.
 2. In Dalamud's experimental settings, register the **exact path to Forma.dll** once under development plugin paths. Enable only one version. Avoid using the source directory as a search path because it also contains test builds.
 3. Log in to the normal game world with Customize+ enabled. Close other previews and the Customize+ template editor. Forma leaves any detected third-party preview untouched.
 4. Open `/forma` and select **Start live editing**. Move the window beside your character. In **Sliders**, try a small hip adjustment and hold `Alt` to compare. Switch to **Direct**, hover over the nose and drag slightly while holding `Ctrl`.
@@ -154,7 +174,7 @@ Shortcuts require an active session and either Forma focus or an active target. 
 - **Load** replaces editor layers. **Combine** adds layers. Both support undo. Select **A/B** on a saved shape before using `Alt+B`.
 - **Variations** supports regional randomization, generations, mirroring and blending. Blending creates a separate layer.
 - **History** shows session edits and local backups. Changed drafts autosave roughly every 1.5 seconds. After a crash you can restore the last complete write.
-- **Camera** includes views, zoom, motion and a rotatable head preview. Expression buttons trigger real in-game emotes that nearby players may see.
+- **Camera** includes views, zoom and motion. The rotatable head preview lives in **Studio**. Expression buttons trigger real in-game emotes that nearby players may see.
 - **Wear on login** applies a preset outside editing. It defaults to off. `/forma stop` preserves this choice. `/forma reset` disables it for the current character.
 
 ## Sharing and storage
@@ -170,7 +190,7 @@ Under `%APPDATA%\XIVLauncher\pluginConfigs`, `Forma.json` stores preferences. `F
 - Windows x64, Dalamud API 15, .NET 10 and Customize+ 2.2.1.3 with IPC 6.4. This build targets client `2026.11.25.0000.0000` and matching local libraries. Updates may require revalidation.
 - With Brio or Ktisis present, camera and animation controls stay locked until you explicitly enable them for the session with other tools inactive.
 - Editing uses the existing skeleton. Without usable mesh weights or a matching rest pose, Forma falls back to anatomical points. Check the footer and **Compatibility and performance**. Unusual mods, clothing and transparent surfaces can affect picking.
-- Live editing supports only your own character outside GPose. Both studios show clay models. Body Studio arm poses leave the in-game character unchanged.
+- Live editing supports only your own character outside GPose. Face Studio uses clay. Body Studio also supports local diffuse textures when available. Body Studio arm poses leave the in-game character unchanged.
 - Customize+ has no atomic preview reservation. Use only one editor writing to a character at a time. See [architecture](docs/ARCHITEKTUR.md).
 - Read the [game publisher's guidance on third-party tools](https://na.finalfantasyxiv.com/lodestone/topics/detail/36c4d699763603fadd2e61482b0c5d56cb2e4547) before use.
 

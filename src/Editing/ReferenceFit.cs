@@ -23,6 +23,28 @@ internal static class ReferenceFit
         new("thighs", "Width of one thigh", .20f), new("leglength", "Hip joint to ankle", .10f)
     ];
 
+    internal static (float Score, int Count) Similarity(WidthGuide[] guides, IReadOnlyList<Vector2> a, IReadOnlyList<Vector2> b)
+    {
+        int spans = Math.Min(guides.Length, Math.Min(a.Count, b.Count) / 2);
+        if (spans < 2) return default;
+        var basisA = Vector2.Distance(a[0], a[1]);
+        var basisB = Vector2.Distance(b[0], b[1]);
+        if (!(basisA >= 4 && basisB >= 4) || !float.IsFinite(basisA + basisB)) return default;
+        int n = 0;
+        float sum = 0;
+        for (int i = 2; i < spans * 2; i += 2)
+        {
+            var da = Vector2.Distance(a[i], a[i + 1]);
+            var db = Vector2.Distance(b[i], b[i + 1]);
+            if (!(da >= 2 && db >= 2) || !float.IsFinite(da + db)) continue;
+            var ratio = (da / basisA) / (db / basisB);
+            if (!float.IsFinite(ratio)) continue;
+            sum += Math.Min(ratio, 1 / ratio);
+            n++;
+        }
+        return n > 0 ? (sum / n, n) : default;
+    }
+
     internal static List<ReferenceChange> Suggest(WidthGuide[] guides, IReadOnlyList<Vector2> reference, IReadOnlyList<Vector2> live)
     {
         var result = new List<ReferenceChange>();

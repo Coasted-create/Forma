@@ -136,6 +136,7 @@ public sealed partial class SculptWindow : Window
         _context = null;
         _surfacePick = null;
         _isolated = null;
+        ReleaseGroup();
         _evolvePlay = false;
         _shapeName = "";
         _rename = "";
@@ -165,6 +166,8 @@ public sealed partial class SculptWindow : Window
         CloseBodyStudio();
         ClearReview();
         ClearReference();
+        ClearComparison();
+        _briefName = "";
         _bench?.Clear();
         _skin.Clear();
         _plugin.Camera.End();

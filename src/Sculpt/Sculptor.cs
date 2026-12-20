@@ -20,7 +20,7 @@ public sealed partial class Sculptor : IDisposable
     public LayerDocument Document { get; private set; } = LayerDocument.Empty();
     public EditLayer Layer => Document.Current;
     public HashSet<string> Locked => Document.Masks;
-    public bool Editable => Active && Layer.Editable && !_showOriginal && _compare == null && !Paused;
+    public bool Editable => Active && _closet==null && Layer.Editable && !_showOriginal && _compare == null && !Paused;
     public bool Symmetry { get => Config.Symmetry; set => Config.Symmetry = value; }
     public bool CanUndo => _history.CanUndo;
     public bool CanRedo => _history.CanRedo;

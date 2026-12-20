@@ -85,7 +85,20 @@ internal static class EquipmentFitTests
         var names = meshes.SelectMany(m => m.BoneNames).Distinct().ToArray();
         var live = names.ToDictionary(n => n, n => new LiveBone(n, default, default, Quaternion.Identity));
         var rest = names.ToDictionary(n => n, n => (Vector3.Zero, Quaternion.Identity));
+        const string facePath = "chara/human/c0801/obj/face/f0001/material/mt_c0801f0001_fac_a.mtrl";
+        var faceMaterial = MaterialFile.Read(Load(facePath)!, out _)!;
+        var mdl = MdlFile.Read(Load(face.Path)!);
+        var matched = mdl.Materials.Select(name => facePath.EndsWith(name, StringComparison.OrdinalIgnoreCase)
+            ? new LiveMaterial(facePath, faceMaterial.Textures.ToArray()) : null).ToArray();
+        var palette = StudioMaterials.Load([face with { Materials = matched }], Load, default);
+        var preview = new BodyStudioRenderer(scene.Picker, _ => palette);
+        var textured = preview.Render(new BodyStudioView(450,650,0,0,default,1,StudioPose.Current,
+            StudioLighting.Soft,true,0), live, rest, default);
         var renderer = new BodyStudioRenderer(scene.Picker);
+        var clay = renderer.Render(new BodyStudioView(450,650,0,0,default,1,StudioPose.Current,
+            StudioLighting.Soft,true,0), live, rest, default);
+        check("studio: archive face material and UVs change the rendered skin",
+            palette.Count > 0 && textured.Textured > 0 && textured.Pixels.Where((v,i) => v != clay.Pixels[i]).Count() > 200);
         var comparison = new BodyStudioRenderer(noProxy.Picker);
         if (proof != null) Directory.CreateDirectory(proof);
         foreach (var (angle, name) in new[] { (0f, "front"), (-MathF.PI / 2, "side"), (MathF.PI, "back") })

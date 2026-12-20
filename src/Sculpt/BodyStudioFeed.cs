@@ -5,10 +5,11 @@ namespace Forma;
 /// <summary>One worker per active studio, no frame queue. The draw thread snapshots
 /// joints and uploads completed pixels synchronously before those pixels are reused.</summary>
 internal sealed class BodyStudioFeed(SurfacePicker source,
-    IReadOnlyDictionary<string, (Vector3 Position, Quaternion Rotation)> rest) : IDisposable
+    IReadOnlyDictionary<string, (Vector3 Position, Quaternion Rotation)> rest,
+    Func<CancellationToken, StudioMaterials>? load = null) : IDisposable
 {
     private readonly CancellationTokenSource _stop = new();
-    private readonly BodyStudioRenderer _renderer = new(source);
+    private readonly BodyStudioRenderer _renderer = new(source, load);
     private readonly Dictionary<string, (Vector3 Position, Quaternion Rotation)> _rest = new(rest);
     private readonly Dictionary<string, LiveBone> _snapshot = new(StringComparer.Ordinal);
     private Task<StudioImage>? _pending;

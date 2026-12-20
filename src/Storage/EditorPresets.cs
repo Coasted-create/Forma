@@ -28,7 +28,7 @@ public sealed partial class Sculptor
             return cached.Report;
         var document = shape.Document.Length == 0 ? null : LayerDocument.Parse(shape.Document);
         var names = document == null ? ShapeCodec.ParseObject(shape.Output).Properties().Select(p => p.Name) :
-            document.Layers.SelectMany(l => l.Hand.Properties().Select(p => p.Name).Concat(l.Exclusions.Values.SelectMany(held => held.Keys)));
+            document.Layers.SelectMany(l => l.Hand.Properties().Select(p => p.Name).Concat(l.Exclusions.Values.SelectMany(held => held.Keys))).Concat(document.Masks);
         var missingBones = names.Where(name => !Supported(name)).Distinct().Order().ToArray();
         var requested = document?.Layers.SelectMany(l => l.Sliders.Keys.Concat(l.Exclusions.Keys)).ToHashSet() ?? [];
         var missingSliders = Sliders.Where(s => requested.Contains(s.Key) && !Live.Keys.Any(s.Has)).Select(s => s.Key).ToArray();
@@ -144,7 +144,7 @@ public sealed partial class Sculptor
     // Explicit, per-character opt-in. A preview never turns itself into a background shape.
     public bool Wear(SculptShape shape)
     {
-        if (_store == null || !Library.Shapes.Contains(shape) || Provider.Local?.ContentId != Store.ContentId || CleanupPending) return false;
+        if (_closet!=null || _store == null || !Library.Shapes.Contains(shape) || Provider.Local?.ContentId != Store.ContentId || CleanupPending) return false;
         var old = Library.Worn;
         Library.Worn = shape.Id;
         if (!TryStore(Store.Save)) { Library.Worn = old; return false; }
@@ -157,7 +157,7 @@ public sealed partial class Sculptor
         => _store != null && Library.Shapes.FirstOrDefault(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase)) is { } shape && Wear(shape);
     public bool TakeShapeOff()
     {
-        if (!StorageReady) return false;
+        if (!StorageReady || _closet!=null) return false;
         _suspendWear = true;
         Library.Worn = null;
         if (_wearing) EndWear();

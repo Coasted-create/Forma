@@ -6,7 +6,7 @@ namespace Forma;
 
 public sealed partial class SculptWindow
 {
-    private enum Panel { Tools, Layers, Presets, Variations, History, Camera, Settings }
+    private enum Panel { Tools, Layers, Presets, Variations, History, Reference, Studio, Camera, Designer, Guide, Settings }
     private Panel _panel;
     private EditorModeManager Modes => _plugin.Modes;
     private ModeSettings Prefs => Modes.Preferences;
@@ -37,6 +37,7 @@ public sealed partial class SculptWindow
     private void Switch(EditorMode mode)
     {
         _isolated = null;
+        ReleaseGroup();
         EndStroke(false);
         _benchMode = 0;
         _benchDrag = null;
@@ -75,9 +76,11 @@ public sealed partial class SculptWindow
         _missingRig = 0;
         _sessionCharacter = current.ContentId;
         if (newRig) _surface.Clear();
+        _surface.WantMaterials = _bodyStudioOpen && _studioTextures;
         if (_surface.Refresh(current.Address, LastDraw, bones) || newRig)
         {
             _isolated = null;
+            ReleaseGroup();
             Sculptor.Views?.Discard();
             EndStroke(true);
             _bench?.Clear();
@@ -87,8 +90,11 @@ public sealed partial class SculptWindow
             Sculptor.RefreshRig();
         }
         Sculptor.Live = bones;
+        Sculptor.BodyFamilies = _surface.Current?.BodyFamilies ?? [];
+        Sculptor.SkinFamilies = _surface.Current?.SkinFamilies ?? [];
         SkinTick(bones);
         ReviewTick();
+        ComparisonTick();
         DrawInteractive(bones, s);
     }
     internal void DrawInteractive(Dictionary<string, LiveBone> bones, float s)
@@ -101,6 +107,16 @@ public sealed partial class SculptWindow
                 ImGui.IsMouseDown(ImGuiMouseButton.Right) || io.MouseWheel != 0 ||
                 ImGui.IsKeyPressed(ImGuiKey.Escape) || ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopup) ||
                 Sculptor.InGesture || Sculptor.PreviewPending || Sculptor.ShowOriginal || Sculptor.Compare != null);
+        }
+        if (Sculptor.ClosetPreview is { } linked)
+        {
+            Wrapped(Theme.Accent,Loc.F("Outfit preview · {0}",linked));
+            Wrapped(Theme.Muted,Loc.T("Your layers are paused. Revert in Forma Closet to return. A kept shape is worn when this editor closes."));
+            if (ImGui.Button(Loc.T("End linked preview"))) Sculptor.ReleaseCloset();
+            if (ImGui.Button(Loc.T("Emergency reset"))) Sculptor.Emergency();
+            if (!_viewport.Hidden && !_viewport.TextInput && !ImGui.IsAnyItemActive() && !ImGui.GetIO().WantTextInput &&
+                !ImGui.IsPopupOpen("",ImGuiPopupFlags.AnyPopup)) Sculptor.PumpChat();
+            return;
         }
         if (_viewport.Hidden || _viewport.TextInput)
         {
@@ -168,12 +184,44 @@ public sealed partial class SculptWindow
         _hideDots = _originalHeld || Sculptor.Compare != null;
         if (!_small)
         {
-            DrawModes(s);
-            Theme.Divider();
-            var footer = ImGui.GetTextLineHeightWithSpacing() * 2 + 12 * s;
+            bool shortWindow = ImGui.GetContentRegionAvail().Y < 475 * s;
+            if (!shortWindow)
+            {
+                DrawModes(s);
+                Theme.Divider();
+            }
+            var footer = ImGui.GetTextLineHeightWithSpacing() * (shortWindow ? 1 : 2) + 12 * s;
             var height = MathF.Max(66 * s, ImGui.GetContentRegionAvail().Y - footer);
-            DrawNavigation(s, height);
-            ImGui.SameLine(0, 10 * s);
+            if (shortWindow || height < 350 * s)
+            {
+                if (shortWindow)
+                {
+                    ImGui.SetNextItemWidth((ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X) * .46f);
+                    if (ImGui.BeginCombo("##modes", Modes.Current.Label))
+                    {
+                        foreach (var m in EditorModeManager.Modes)
+                        {
+                            if (ImGui.Selectable(m.Label, m.Mode == Modes.Mode)) Switch(m.Mode);
+                            Tip(m.Hint);
+                        }
+                        ImGui.EndCombo();
+                    }
+                    ImGui.SameLine();
+                }
+                ImGui.SetNextItemWidth(-1);
+                if (ImGui.BeginCombo("##sections", Loc.Name(_panel)))
+                {
+                    foreach (var panel in Enum.GetValues<Panel>())
+                        if (ImGui.Selectable(Loc.Name(panel), panel == _panel)) Go(panel);
+                    ImGui.EndCombo();
+                }
+                height = Math.Max(42 * s, height - ImGui.GetFrameHeightWithSpacing());
+            }
+            else
+            {
+                DrawNavigation(s, height);
+                ImGui.SameLine(0, 10 * s);
+            }
             ImGui.BeginChild("##formaPanel" + _panel, new Vector2(0, height), false);
             try
             {
@@ -182,7 +230,7 @@ public sealed partial class SculptWindow
                 finally { ImGui.PopID(); }
             }
             finally { ImGui.EndChild(); }
-            Footer(bones, s);
+            Footer(bones, s, shortWindow);
         }
     }
     private void Brand(float s)
@@ -215,6 +263,7 @@ public sealed partial class SculptWindow
         else if (!Sculptor.Available) Wrapped(Theme.Warn, Loc.T("Customize+ 2.2.1.3 with IPC 6.4 is required."));
         if (_plugin.OtherSculptors > 0) Wrapped(Theme.Warn, Loc.T("Sculpt+ is loaded. Close its editor and remove any worn shape there before editing."));
         if (_plugin.OtherPoseTools) Wrapped(Theme.Muted, Loc.T("Brio or Ktisis detected. Camera and animation controls start disabled."));
+        PairingPanel();
         if (Sculptor.Note.Length > 0) Wrapped(Sculptor.Paused ? Theme.Warn : Theme.Muted, Sculptor.Note);
         if (Sculptor.StorageError.Length > 0) Wrapped(Theme.Bad, Sculptor.StorageError);
         if (Sculptor.CleanupPending)
@@ -245,6 +294,14 @@ public sealed partial class SculptWindow
                 ImGui.TextColored(Theme.Accent, Loc.F("Wear on login · {0}", worn.Name));
                 if (ImGui.SmallButton(Loc.T("Take off"))) Sculptor.TakeShapeOff();
             }
+        }
+        ImGui.Spacing();
+        if (Theme.Button(Loc.T("Start with a guided tour"), new(ImGui.GetContentRegionAvail().X, 32 * s),
+            Theme.Kind.Secondary, FontAwesomeIcon.BookOpen, ready, "##tour"))
+        {
+            BeginSession(false);
+            if (Sculptor.Active) Go(Panel.Guide);
+            return;
         }
         ImGui.Spacing();
         Icons.Section(Loc.T("Start mode"));
@@ -373,17 +430,22 @@ public sealed partial class SculptWindow
     }
     private void DrawNavigation(float s, float height)
     {
-        var compact = Config.CompactNavigation || ImGui.GetContentRegionAvail().X < 525 * s;
-        var w = (compact ? 40 : 116) * s + (height < 290 * s ? ImGui.GetStyle().ScrollbarSize : 0);
+        var compact = Config.CompactNavigation || ImGui.GetContentRegionAvail().X < 485 * s;
+        var rows = Enum.GetValues<Panel>();
+        var needed = rows.Length * (34 * s + ImGui.GetStyle().ItemSpacing.Y);
+        var w = (compact ? 40 : 116) * s + (height < needed ? ImGui.GetStyle().ScrollbarSize : 0);
         ImGui.BeginChild("##nav", new Vector2(w, height), false);
         var icons = new[]{FontAwesomeIcon.HandSparkles,FontAwesomeIcon.LayerGroup,FontAwesomeIcon.Images,FontAwesomeIcon.Dice,
-            FontAwesomeIcon.History,FontAwesomeIcon.Camera,FontAwesomeIcon.Cog};
-        foreach (var panel in Enum.GetValues<Panel>())
+            FontAwesomeIcon.History,FontAwesomeIcon.Image,FontAwesomeIcon.Cube,FontAwesomeIcon.Camera,
+            FontAwesomeIcon.Magic,FontAwesomeIcon.BookOpen,FontAwesomeIcon.Cog};
+        foreach (var panel in rows)
         {
             var label = Loc.Name(panel);
-            if (Theme.Button(compact ? "" : label, new(ImGui.GetContentRegionAvail().X, 34 * s), _panel == panel ? Theme.Kind.Primary : Theme.Kind.Ghost, icons[(int)panel], true, "##nav" + panel))
+            var width = ImGui.GetContentRegionAvail().X;
+            var icon = !compact && ImGui.CalcTextSize(label).X > width - 34 * s ? FontAwesomeIcon.None : icons[(int)panel];
+            if (Theme.Button(compact ? "" : label, new(width, 34 * s), _panel == panel ? Theme.Kind.Primary : Theme.Kind.Ghost, icon, true, "##nav" + panel))
                 Go(panel);
-            Tip(label);
+            Tip(label + "  ·  " + PanelHint(panel));
         }
         if (!compact && ImGui.GetContentRegionAvail().Y > 90 * s)
         {
@@ -397,6 +459,20 @@ public sealed partial class SculptWindow
     {
         _plugin.Theme.HeadingText(_panel == Panel.Settings && _assistantOpen ? Loc.T("AI Assistant setup") :
             _panel == Panel.Tools ? Modes.Current.Label : Loc.Name(_panel));
+        if (_panel != Panel.Guide && !_assistantOpen)
+        {
+            ImGui.SameLine();
+            if (ImGui.SmallButton("?##contextHelp")) ImGui.OpenPopup("##help");
+            Tip(PanelHint(_panel));
+            if (ImGui.BeginPopup("##help"))
+            {
+                ImGui.PushTextWrapPos(340 * s);
+                ImGui.TextWrapped(PanelHint(_panel));
+                ImGui.PopTextWrapPos();
+                if (ImGui.Button(Loc.T("Open guide"))) { Go(Panel.Guide); ImGui.CloseCurrentPopup(); }
+                ImGui.EndPopup();
+            }
+        }
         if (_panel == Panel.Tools && Config.ShowHints) Wrapped(Theme.Muted, Modes.Current.Hint);
         if (_hideDots) Wrapped(Theme.Accent, Sculptor.ShowOriginal ? Loc.T("Original") : Sculptor.Compare!.Name);
         if (!Sculptor.Layer.Editable && _panel == Panel.Tools)
@@ -420,28 +496,34 @@ public sealed partial class SculptWindow
                 DrawBlend(s);
                 break;
             case Panel.History: HistoryPanel(); break;
+            case Panel.Reference: ReferenceHome(s); break;
+            case Panel.Studio: StudioPanel(s); break;
+            case Panel.Designer: DesignerPanel(s); break;
+            case Panel.Guide: GuidePanel(s); break;
             case Panel.Camera: CameraPanel(bones, s); break;
             case Panel.Settings: SettingsPanel(bones, s); break;
         }
     }
-    private void Footer(Dictionary<string, LiveBone> bones, float s)
+    private void Footer(Dictionary<string, LiveBone> bones, float s, bool shortWindow)
     {
         Theme.Divider();
         var info = Sculptor.StorageError.Length > 0 ? Sculptor.StorageError : _message.Length > 0 ? _message : Sculptor.Note;
-        if (info.Length > 0)
-        {
-            ImGui.TextColored(Sculptor.StorageError.Length > 0 ? Theme.Bad : Theme.Muted, Short(info, 60));
-            Tip(info);
-        }
         var picker = _surface.Current?.Picker;
         var status = _surface.Loading ? Loc.T("Loading model…") : !Sculptor.ByRestPose || picker == null || picker.MeshCount == 0 || _surface.Fallback ?
             Loc.T("Anatomical fallback") : Loc.F("{0:N0} triangles", picker.Triangles);
-        ImGui.TextColored(Theme.Faint, Loc.F("{0} bones", bones.Count) + "   ·   " + status +
-            (Config.TestLine ? $"   ·   UI {_drawMs:F1} ms   ·   IPC {Sculptor.SendMs:F1} ms" : Sculptor.SavedAt > 0 ? "   ·   " + Loc.T("Draft saved") : ""));
+        var stats = Loc.F("{0} bones", bones.Count) + "   ·   " + status +
+            (Config.TestLine ? $"   ·   UI {_drawMs:F1} ms   ·   IPC {Sculptor.SendMs:F1} ms" : Sculptor.SavedAt > 0 ? "   ·   " + Loc.T("Draft saved") : "");
+        if (info.Length > 0)
+        {
+            ImGui.TextColored(Sculptor.StorageError.Length > 0 ? Theme.Bad : Theme.Muted, Short(info, 60));
+            Tip(shortWindow ? info + "\n" + stats : info);
+            if (shortWindow) return;
+        }
+        ImGui.TextColored(Theme.Faint, stats);
     }
     private static string Short(string text, int max) => text.Length <= max ? text : text[..(max - 1)] + "…";
     private static void Credits()
     {
-        Wrapped(Theme.Faint, Loc.T("Forma 1.0 · Private build based on Sculpt+ by Coasted-create and contributors. Bone names from Customize+. Apache 2.0."));
+        Wrapped(Theme.Faint, Loc.T("Forma 2.9 · Based on Sculpt+ by Coasted-create and contributors. Bone names from Customize+. Apache 2.0."));
     }
 }

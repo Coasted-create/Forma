@@ -73,7 +73,7 @@ public sealed partial class SculptWindow
 
     private void ReviewPanel()
     {
-        if (!ImGui.CollapsingHeader(Loc.T("Character review"))) return;
+        if (!ImGui.CollapsingHeader(Loc.T("Character review"), ImGuiTreeNodeFlags.DefaultOpen)) return;
         if (_review == null || LastDraw >= _nextReview)
         {
             _review = Sculptor.AnalyzeShape();

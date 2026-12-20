@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 $WarningPreference = 'SilentlyContinue'
 $ProgressPreference = 'SilentlyContinue'
 $client = Join-Path $PSScriptRoot 'FormaChat.ps1'
-$serverInfo = @{ name = 'forma'; version = '2.3.2' }
+$serverInfo = @{ name = 'forma'; version = '2.9.0' }
 $capabilities = @{ tools = @{} }
 $modernVersion = '2026-07-28'
 $legacyVersions = @('2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05')
@@ -50,6 +50,7 @@ $edits = @{
     } }
 }
 $refinement = @{
+    relative = @{ type = 'boolean'; description = 'Add small slider deltas (up to 0.25 each) to an existing managed layer. Requires only title, layerId and sliders besides session and revision.' }
     layerId = @{ type = 'string'; pattern = '^[0-9a-f]{32}$'; description = 'Target an unlocked, managed assistant layer from controls. Patch named values in place. Bone objects replace the whole transform for the named bone.' }
     replace = @{ type = 'boolean'; description = 'Replace all values on layerId. Omitted values are cleared. Requires explicit user intent.' }
     choose = @{ type = 'boolean'; description = 'Activate the variant identified by layerId, hiding its siblings. Only supply title, layerId and choose.' }
@@ -65,7 +66,7 @@ $views = @{
 }
 $tools = @(
     New-FormaTool 'forma_status' 'Check local Forma access, session, revision, viewReady, ready, pending and canUndoChat.' @{}
-    New-FormaTool 'forma_controls' 'Read style, review, active slider sums, assistant layers, masks, available controls and mirror targets. Requires edit access.' @{}
+    New-FormaTool 'forma_controls' 'Read style, designer feedback and intensity preferences, review, active slider sums, assistant layers, masks, available controls and mirror targets. Requires edit access.' @{}
     New-FormaTool 'forma_preview' 'Create, refine or compare temporary layers. Use absolute layer values for managed layers, incremental changes for new layers. Requires ready. Check pending via forma_status.' ($guard + $edits + $refinement) @('session','revision','title')
     New-FormaTool 'forma_undo' 'Undo the latest unchanged assistant preview only when ready and canUndoChat.' $guard @('session','revision')
     New-FormaTool 'forma_view' 'Request one JPEG game crop when viewReady. Current leaves the camera in place. Automatic angles require camera=forma and angles for body or faceAngles for face. Face supports front, frontleft, frontright, left, right.' ($guard + $views) @('session','revision','scope')
@@ -147,6 +148,13 @@ function Invoke-FormaTool($definition, $arguments) {
                 $hasValues = $fields.ContainsKey('sliders') -or $fields.ContainsKey('bones')
                 $choose = $fields.ContainsKey('choose') -and $fields.choose.GetBoolean()
                 $replace = $fields.ContainsKey('replace') -and $fields.replace.GetBoolean()
+                if ($fields.ContainsKey('relative') -and $fields.relative.GetBoolean()) {
+                    if (!$hasLayer -or !$fields.ContainsKey('sliders') -or $fields.Count -ne 6) { throw 'Invalid relative edit.' }
+                    foreach ($delta in $fields.sliders.EnumerateObject()) {
+                        $amount = [Math]::Abs($delta.Value.GetDouble())
+                        if ($amount -lt 0.0001 -or $amount -gt 0.25) { throw 'Invalid relative slider value.' }
+                    }
+                }
                 if ([string]::IsNullOrWhiteSpace($fields.title.GetString())) { throw 'Missing title.' }
                 if ($fields.ContainsKey('variants')) {
                     if ($fields.Count -ne 4) { throw 'Do not combine variants with other edits.' }
@@ -157,7 +165,7 @@ function Invoke-FormaTool($definition, $arguments) {
                 elseif (($replace -and (!$hasLayer -or !$hasValues)) -or
                     (!$hasValues -and !($hasLayer -and $fields.ContainsKey('strength')))) { throw 'Missing edit.' }
                 # Only fixed keys and unmodified JSON values enter the existing client.
-                $parts = foreach ($key in 'title', 'sliders', 'bones', 'strength', 'layerId', 'replace', 'choose', 'variants') {
+                $parts = foreach ($key in 'title', 'sliders', 'bones', 'strength', 'layerId', 'replace', 'choose', 'variants', 'relative') {
                     if ($fields.ContainsKey($key)) { '"' + $key + '":' + $fields[$key].GetRawText() }
                 }
                 $call.EditJson = '{' + ($parts -join ',') + '}'

@@ -13,6 +13,7 @@ internal readonly struct SurfaceFilter(ModeSettings settings)
     internal bool Allows(string name)
     {
         if (name == "n_root" || settings.Hidden.Contains(name)) return false;
+        if (settings.FocusGroup != null) return settings.FocusGroup.Contains(name);
         if (!_restricted) return true;
         // The whole-face map enables all the facial details together. Restrict
         // moving the face root itself to an explicit root or whole-body selection.

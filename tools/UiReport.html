@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
-<title>Forma · Fenster im Offline-Test</title>
+<title>Forma · Offline preview</title>
 <style>
 :root{color-scheme:dark;--bg:#0e131b;--panel:#17222e;--line:#314152;--bright:#f3f8fc;--accent:#65dac8;--muted:#a9bacb}
 *{box-sizing:border-box}
@@ -40,29 +40,29 @@ img{display:block;max-width:100%;height:auto;border-radius:16px;box-shadow:0 16p
 <body>
 <header>
 <div class="brand"><svg aria-hidden="true" width="31" height="27" viewBox="0 0 31 27"><path fill="#65dac8" d="M5 2h26l-4 5H2Zm-2 9h19l-4 5H0Zm0 9h10l-4 5H0Z"/></svg>FORMA</div>
-<small>ENTWICKLUNGSBUILD 1.0.1 &nbsp; / &nbsp; OFFLINE</small>
+<small>DEVELOPMENT BUILD 2.9.0 &nbsp; / &nbsp; OFFLINE</small>
 </header>
 <main>
 <aside>
-<div class="eyebrow">DARSTELLUNGSPRÜFUNG</div>
-<h1>Ein Blick in den Editor</h1>
-<p>Wähle ein Werkzeug, eine Fenstergröße und die Sprache der Oberfläche. Die Aufnahmen stammen aus den ImGui-Tests mit einer Beispielfigur.</p>
-<nav aria-label="Ansichten">
+<div class="eyebrow">INTERFACE PREVIEW</div>
+<h1>Explore the editor</h1>
+<p>Choose a tool, a window size and an interface language. These frames come from native ImGui tests with a simulated character.</p>
+<nav aria-label="Screens">
 <div class="group"><h2>Start</h2><div class="grid" id="start"></div></div>
-<div class="group"><h2>Werkzeugmodus</h2><div class="grid" id="tools"></div></div>
-<div class="group"><h2>Bereiche</h2><div class="grid" id="panels"></div></div>
+<div class="group"><h2>Tools</h2><div class="grid" id="tools"></div></div>
+<div class="group"><h2>Panels</h2><div class="grid" id="panels"></div></div>
 </nav>
-<p class="hint">Die Tasten 1 bis 6 wechseln hier die Werkzeugansicht. Die abgebildeten Bedienelemente im Screenshot lassen sich im geladenen Plugin bedienen.</p>
-<p class="hint">Im Test ersetzen Systemschriften die Spielschrift. Die Figur, die echte IPC-Verbindung und die Kamera von FFXIV sind in dieser Aufnahme nicht aktiv. Die Oberfläche zeigt lokale Beispieldaten.</p>
+<p class="hint">Press 1–6 to change tools. To use the controls shown in each screenshot, open the plugin in Dalamud.</p>
+<p class="hint">The test uses system fonts and local sample data. This preview runs offline and has no access to the game or your presets.</p>
 </aside>
 <article>
 <div class="top">
 <div id="name" aria-live="polite"></div>
 <div class="menu">
-<select id="lang" aria-label="Sprache der Aufnahme"><option value="de">Deutsch</option><option value="en">English</option></select>
-<select id="size" aria-label="Größe des Fensters"><option value="460">460 × 390</option><option value="550">550 × 780</option><option value="720" selected>720 × 850</option></select>
+<select id="lang" aria-label="Interface language"><option value="de">Deutsch</option><option value="en" selected>English</option></select>
+<select id="size" aria-label="Window size"><option value="460">460 × 390</option><option value="550">550 × 780</option><option value="720" selected>720 × 850</option></select>
 </div></div>
-<figure><img alt="Aufnahme des Forma-Fensters" id="screen"></figure>
+<figure><img alt="Screenshot of Forma" id="screen"></figure>
 <p id="why"></p>
 </article>
 </main>
@@ -72,23 +72,27 @@ img{display:block;max-width:100%;height:auto;border-radius:16px;box-shadow:0 16p
 const byId=id=>document.getElementById(id);
 const frames=JSON.parse(byId('images').textContent);
 const views=[
-['Anfang','Startseite','Im Test stellt eine simulierte lokale Figur die Voraussetzungen für den Start bereit.'],
-['Gesperrt','Versionssperre','Ist der Client unbekannt, bleibt der Start gesperrt.'],
-['Direct','Direkt','Greife eine markierte Körperregion. Mit dem Regler für Nachbarn bestimmst du, wie stark Smart Sculpting umliegende Bones einbezieht.'],
-['Points','Punkte','Wähle sichtbare Kontrollpunkte einzeln oder in Gruppen. Die Filter grenzen sie nach Körperregion ein.'],
-['Precision','Präzision','Sperre Achsen, wähle den Koordinatenraum oder gib die lokalen Werte der aktiven Ebene direkt ein.'],
-['Sculpt','Pinsel','Passe Werkzeug, Radius, Härte und Stärke an. Masken schützen ausgewählte Bereiche.'],
-['Sliders','Regler','Die verfügbare Auswahl hängt vom geladenen Skelett ab. Sternmarkierungen und Suche geben schnellen Zugriff auf oft genutzte Regler.'],
-['Custom','Individuell','Kombiniere die Werkzeuge, die du zusammen sehen möchtest. Der Verlauf und die Ebenen bleiben erhalten.'],
-['Layers','Ebenen','Stelle den Einfluss pro Ebene ein. Die schreibgeschützte Basis liegt unter den bearbeitbaren Ebenen.'],
-['Presets','Vorlagen','Die Testbibliothek zeigt eine Beispielform ohne Foto. Im Spiel lassen sich lokale Vorschaubilder, Tags und Versionen ergänzen.'],
-['Variations','Varianten','Probiere Formvarianten, gezielte Seitenkorrekturen oder eine eigene Mischebene aus.'],
-['History','Verlauf','Wähle einen Schritt oder einen früheren Sicherungsstand aus.'],
-['Camera','Kamera','Die Testumgebung stellt keine echte Spielanimation bereit. Die Sperre der Bewegungssteuerung ist hier beabsichtigt.'],
-['Settings','Einstellungen','Passe Bedienung und Farbgebung an. Weiter unten im Fenster stehen die Angaben zur Modellkompatibilität und Laufzeit.'],
-...['Codex','ClaudeCode','ClaudeDesktop'].flatMap((key,i)=>['Schnellstart','Nach dem Einrichten','Manuelle Einrichtung'].map((step,j)=>
+['Anfang','Welcome','The startup example uses a simulated local character. The two startup screens are in German.'],
+['Gesperrt','Version check','An unknown game version prevents the editor from starting.'],
+['Direct','Direct','Drag a highlighted feature. Adjust Neighbors to control how much nearby bones follow your edit.'],
+['Points','Points','Select one or more points. Filter by region to narrow the selection.'],
+['Precision','Precision','Lock axes, choose a coordinate space or enter local values on the active layer.'],
+['Sculpt','Sculpt','Adjust the brush radius, hardness and strength. Masks protect the selected areas.'],
+['Sliders','Sliders','The available controls depend on the skeleton. Use search and favorites for quick access.'],
+['Custom','Custom','Combine the tools you use most. Every mode shares the same history and layers.'],
+['Layers','Layers','Adjust layer weights above the protected base.'],
+['Presets','Presets','Save shapes, add tags and create compatible copies for another skeleton.'],
+['Variations','Variations','Try a variation, adjust one side or blend several shapes.'],
+['History','History','Return to a previous step or recover a saved draft.'],
+['Reference','Reference','Compare two images and refine the detected landmarks before applying any changes.'],
+['Studio','Studio','Inspect the model, lighting and measurements.'],
+['Designer','Designer','Set style preferences, protect features and manage optional assistant access.'],
+['Guide','Guide','Learn the controls and open a tool directly.'],
+['Camera','Camera','Animation controls that require a running game stay unavailable in this test.'],
+['Settings','Settings','Choose shortcuts and colors, review compatibility or monitor editing performance.'],
+...['Codex','ClaudeCode','ClaudeDesktop'].flatMap((key,i)=>['Quick start','After setup','Manual setup'].map((step,j)=>
   ['Assistant-'+key+'-'+(j+1), ['Codex','Claude Code','Claude Desktop'][i]+' · '+(j+1),
-   step+' · Simulierte Einrichtung mit Beispielpfaden. Die Vorschau erstellt keine Dateien und gewährt keinen Zugriff.']))
+   step+' · These examples use simulated settings. The preview creates no files and grants no access.']))
 ];
 let current=2;
 const controls=[];
@@ -105,11 +109,11 @@ function show(i){
  const [key,label,why]=views[i], fixed=i<2;
  const lang=byId('lang'),size=byId('size');
  lang.disabled=size.disabled=fixed;
- if(fixed){lang.value='de';size.value='550';}
+ const uiLang=fixed?'de':lang.value, uiWidth=fixed?'550':size.value;
  const file=fixed?key:[lang.value,size.value,key].join('-');
  if(!frames[file])throw new Error('Missing frame '+file);
  byId('screen').src='data:image/png;base64,'+frames[file];
- byId('screen').alt='Forma · '+label+' · '+lang.value+' · '+size.value+' px';
+ byId('screen').alt='Forma · '+label+' · '+uiLang+' · '+uiWidth+' px';
  byId('name').textContent=label;
  byId('why').textContent=why;
  controls.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));

@@ -43,7 +43,7 @@ public sealed partial class SculptWindow
     private static readonly Vector2[] Beside = { new(0, 1), new(0, -1), new(1, 0), new(-1, 0), new(1, 1), new(-1, 1), new(1, -1), new(-1, -1) };
 
     private bool Shown(string bone)
-        => ShownGroups.Contains(GroupOf(bone)) && !Config.HiddenDots.Contains(bone);
+        => (Prefs.FocusGroup?.Contains(bone) ?? ShownGroups.Contains(GroupOf(bone))) && !Config.HiddenDots.Contains(bone);
 
     /// <summary> Hides or shows the dot of one part (and of its twin on the other side while both sides go together). </summary>
     private void SetDotHidden(string bone, bool hidden)

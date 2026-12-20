@@ -8,6 +8,60 @@ public sealed partial class SculptWindow
 {
     private string _galleryFilter = "", _rename = "", _category = "", _tags = "";
     private Guid? _gallerySelection;
+    private (Guid Id, int Revision, int Rig) _conversion;
+    private readonly Dictionary<string,string> _conversionMap = new(StringComparer.Ordinal);
+    private string _replacementSearch = "";
+
+    private void ConversionPanel(SculptShape shape, Sculptor.RigCompatibility report)
+    {
+        if (report.MissingBones.Length + report.MissingSliders.Length == 0 || !ImGui.TreeNode(Loc.T("Convert for this skeleton"))) return;
+        var now = (shape.Id, shape.Revision, Sculptor.RigVersion);
+        if (_conversion != now)
+        {
+            _conversion = now;
+            _conversionMap.Clear();
+            _replacementSearch = "";
+        }
+        Wrapped(Theme.Muted, Loc.T("Choose replacements for unavailable bones or skip them. Sliders without targets are omitted. The original stays in your library."));
+        if (report.MissingBones.Length > 0)
+        {
+            ImGui.SetNextItemWidth(-1);
+            ImGui.InputTextWithHint("##replaceFilter", Loc.T("Find replacement"), ref _replacementSearch, 90);
+            ImGui.BeginChild("##mapping", new Vector2(0, Math.Min(190, 62 * report.MissingBones.Length + 12) * Theme.S), true);
+            foreach (var missing in report.MissingBones)
+            {
+                ImGui.PushID(missing);
+                ImGui.TextUnformatted(missing);
+                ImGui.SetNextItemWidth(-1);
+                var chosen = _conversionMap.GetValueOrDefault(missing);
+                if (ImGui.BeginCombo("##target", chosen ?? Loc.T("Skip")))
+                {
+                    if (ImGui.Selectable(Loc.T("Skip"), chosen == null)) _conversionMap.Remove(missing);
+                    foreach (var name in Sculptor.Live.Keys.Where(n => n != "n_root" &&
+                        (n == chosen || !_conversionMap.ContainsValue(n)) &&
+                        (shape.Feature == null || FeatureLibrary.Matches(shape.Feature, n)) &&
+                        (n.Contains(_replacementSearch, StringComparison.OrdinalIgnoreCase) || Label(n).Contains(_replacementSearch, StringComparison.OrdinalIgnoreCase)))
+                        .OrderByDescending(n => GroupOf(n) == GroupOf(missing)).ThenBy(n => n))
+                        if (ImGui.Selectable(Label(name) + " · " + name, chosen == name)) _conversionMap[missing] = name;
+                    ImGui.EndCombo();
+                }
+                ImGui.PopID();
+            }
+            ImGui.EndChild();
+        }
+        if (ImGui.Button(Loc.T("Save compatible copy")))
+        {
+            _message = "";
+            if (Sculptor.CompatibleCopy(shape, _conversionMap) is { } copy)
+            {
+                _gallerySelection = copy.Id;
+                (_rename, _category, _tags) = (copy.Name, copy.Category, copy.Tags);
+                _galleryFilter = "";
+                _favShapes = false;
+            }
+        }
+        ImGui.TreePop();
+    }
     private bool _favShapes, _focusSave;
     private string _saveArea = "", _mixArea = "eyes";
     private float _mixPercent = 65;
@@ -268,6 +322,7 @@ public sealed partial class SculptWindow
         }
         if (compatibility.MissingSliders.Length > 0)
             Wrapped(Theme.Warn, Loc.T("Sliders without matching bones") + " · " + string.Join(", ", compatibility.MissingSliders.Select(SliderLabel)));
+        ConversionPanel(selected, compatibility);
         if (ImGui.SmallButton(Loc.T("Save as next version")) && !_hideDots && Sculptor.Save(selected.Name, selected) is { } next)
         {
             _message = "";

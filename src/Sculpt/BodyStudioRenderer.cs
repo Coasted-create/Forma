@@ -26,7 +26,7 @@ internal sealed partial class SurfacePicker
 
         internal BenchMesh StudioMesh() => new()
         {
-            Kind = _part, Slot = _slot, Rest = _bind, BoneNames = _names, Slots = _slots,
+            Kind = _part, Slot = _slot, MaterialIndex = _materialIndex, Uvs = _uv, Rest = _bind, BoneNames = _names, Slots = _slots,
             Weights = _weights, BoneIndices = _bones,
             Now = new Vector3[_bind.Length], Normals = new Vector3[_bind.Length],
             Triangles = Array.ConvertAll(_indices, static n => (int)n),
@@ -36,7 +36,8 @@ internal sealed partial class SurfacePicker
 }
 
 internal readonly record struct BodyStudioView(int Width, int Height, float Yaw, float Pitch,
-    Vector2 Pan, float Zoom, StudioPose Pose, StudioLighting Light, bool Hair, int FitId, uint HiddenSlots = 0)
+    Vector2 Pan, float Zoom, StudioPose Pose, StudioLighting Light, bool Hair, int FitId, uint HiddenSlots = 0,
+    StudioBackdrop Backdrop = StudioBackdrop.Plain, float Rim = 16, float Warmth = 0)
 {
     internal const int Maximum = 1152;
     internal const uint Gear = (1u << 10) - 1 | (1u << 16) | (1u << 17);
@@ -64,13 +65,15 @@ internal readonly record struct BodyStudioView(int Width, int Height, float Yaw,
     }
 }
 
-internal readonly record struct StudioImage(int Width, int Height, byte[] Pixels, bool PoseApplied, int Omitted);
+internal readonly record struct StudioImage(int Width, int Height, byte[] Pixels, bool PoseApplied, int Omitted,
+    int Textured = 0, int Visible = 0);
 
-/// <summary>Orthographic clay preview with per-pixel Z testing. One worker owns all its
+/// <summary>Orthographic preview with per-pixel Z testing. One worker owns all its
 /// buffers. Only a single RGBA texture crosses into ImGui, even for high-poly models.</summary>
-internal sealed class BodyStudioRenderer(SurfacePicker source)
+internal sealed class BodyStudioRenderer(SurfacePicker source, Func<CancellationToken, StudioMaterials>? load = null)
 {
     private List<BenchMesh>? _meshes;
+    private StudioMaterials? _materials;
     private readonly List<BenchMesh> _visible = [];
     private byte[] _pixels = [];
     private float[] _depth = [];
@@ -106,6 +109,7 @@ internal sealed class BodyStudioRenderer(SurfacePicker source)
         IReadOnlyDictionary<string, (Vector3 Position, Quaternion Rotation)> rest, CancellationToken cancel)
     {
         _meshes ??= source.StudioMeshes();
+        _materials ??= load?.Invoke(cancel);
         _visible.Clear();
         var visible = BodyStudioView.Visible(source.StudioParts, view.HiddenSlots, view.Hair);
         foreach (var mesh in _meshes)
@@ -151,8 +155,9 @@ internal sealed class BodyStudioRenderer(SurfacePicker source)
         }
         Array.Fill(_depth, float.NegativeInfinity);
         var pixels = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(_pixels.AsSpan());
-        pixels.Fill(Pack(view.Light.Background.X * new Vector3(255)));
-        int omitted = 0;
+        DrawBackdrop(view, pixels);
+        var balance = new Vector3(1 + .21f * view.Warmth, 1 + .04f * view.Warmth, 1 - .21f * view.Warmth);
+        int omitted = 0, textured = 0;
         // Limit pathological overdraw, including malformed meshes or extreme zoom.
         _budget = 32_000_000;
         foreach (var mesh in _visible)
@@ -162,6 +167,8 @@ internal sealed class BodyStudioRenderer(SurfacePicker source)
             {
                 "hair" => new(121, 114, 120), "extra" => new(165, 165, 173), _ => new(231, 217, 207)
             };
+            var texture = mesh.Uvs.Length == mesh.Now.Length * 2 ? _materials?.Get(mesh.Slot, mesh.MaterialIndex) : null;
+            if (texture != null) { material = new(255); textured++; }
             var points = mesh.Now;
             var shade = mesh.Normals;
             var key = view.Light.Key;
@@ -173,7 +180,7 @@ internal sealed class BodyStudioRenderer(SurfacePicker source)
                 var n = Vector3.TransformNormal(shade[i], turn);
                 if (n.Z < 0) n = -n;
                 var rim = 1 - n.Z;
-                shade[i] = material * view.Light.Shade(Vector3.Dot(n, key)) + new Vector3(16f * rim * rim);
+                shade[i] = material * balance * view.Light.Shade(Vector3.Dot(n, key)) + new Vector3(view.Rim * rim * rim);
             }
             var triangles = mesh.Triangles;
             for (int i = 0; i < triangles.Length; i += 3)
@@ -185,10 +192,42 @@ internal sealed class BodyStudioRenderer(SurfacePicker source)
                     omitted++;
                     continue;
                 }
-                Raster(view.Width, view.Height, pixels, points[a], points[b], points[c], shade[a], shade[b], shade[c]);
+                var uv = mesh.Uvs;
+                Raster(view.Width, view.Height, pixels, points[a], points[b], points[c], shade[a], shade[b], shade[c], texture,
+                    texture == null ? default : new(uv[a * 2], uv[a * 2 + 1]),
+                    texture == null ? default : new(uv[b * 2], uv[b * 2 + 1]),
+                    texture == null ? default : new(uv[c * 2], uv[c * 2 + 1]));
             }
         }
-        return new(view.Width, view.Height, _pixels, applied, omitted);
+        return new(view.Width, view.Height, _pixels, applied, omitted, textured, _visible.Count);
+    }
+
+    private static void DrawBackdrop(BodyStudioView view, Span<uint> pixels)
+    {
+        var brightness = view.Light.Backdrop / 17f;
+        if (view.Backdrop == StudioBackdrop.Plain)
+        {
+            pixels.Fill(Pack(view.Light.Background.X * new Vector3(255)));
+            return;
+        }
+        var (top, lower, light) = view.Backdrop switch
+        {
+            StudioBackdrop.Midnight => (new Vector3(9, 14, 29), new Vector3(27, 38, 51), new Vector3(34, 52, 65)),
+            StudioBackdrop.Dawn => (new Vector3(82, 61, 82), new Vector3(199, 144, 123), new Vector3(61, 49, 37)),
+            _ => (new Vector3(105, 127, 144), new Vector3(176, 191, 197), new Vector3(58, 59, 54))
+        };
+        for (int y = 0; y < view.Height; y++)
+        {
+            var v = (float)y / view.Height;
+            var baseColor = Vector3.Lerp(top, lower, v);
+            var vertical = (v - .45f) * (v - .45f) * 2;
+            for (int x = 0; x < view.Width; x++)
+            {
+                float u = (float)x / view.Width - .5f;
+                var falloff = Math.Max(0, 1 - 4 * u * u - vertical);
+                pixels[y * view.Width + x] = Pack((baseColor + light * falloff * falloff) * brightness);
+            }
+        }
     }
 
     private static uint Pack(Vector3 colour)
@@ -196,7 +235,7 @@ internal sealed class BodyStudioRenderer(SurfacePicker source)
             | ((uint)Math.Clamp(colour.Z, 0, 255) << 16);
 
     private void Raster(int width, int height, Span<uint> pixels, Vector3 a, Vector3 b, Vector3 c,
-        Vector3 ca, Vector3 cb, Vector3 cc)
+        Vector3 ca, Vector3 cb, Vector3 cc, StudioMaterial? material, Vector2 ta, Vector2 tb, Vector2 tc)
     {
         var min = Vector3.Min(a, Vector3.Min(b, c));
         var max = Vector3.Max(a, Vector3.Max(b, c));
@@ -223,8 +262,14 @@ internal sealed class BodyStudioRenderer(SurfacePicker source)
                 if (u < -1e-6f || v < -1e-6f || u + v > 1.000001f) continue;
                 float z = a.Z + ab.Z * u + ac.Z * v;
                 if (!(z > _depth[index])) continue;
+                var color = ca * (1 - u - v) + cb * u + cc * v;
+                if (material != null)
+                {
+                    if (!material.Sample(ta * (1 - u - v) + tb * u + tc * v, out var tint)) continue;
+                    color *= tint;
+                }
                 _depth[index] = z;
-                pixels[index] = Pack(ca * (1 - u - v) + cb * u + cc * v);
+                pixels[index] = Pack(color);
             }
         }
     }

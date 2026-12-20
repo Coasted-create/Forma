@@ -4,11 +4,26 @@ namespace Forma;
 
 internal static class BrushEngine
 {
-    internal static float Falloff(float distance, float radius, float hardness)
+    internal static float Falloff(float distance, float radius, float hardness, float smoothing = 0)
     {
         if (radius <= 0 || !float.IsFinite(distance) || distance >= radius) return 0;
         var u = Math.Clamp((distance / radius - hardness) / MathF.Max(.0001f, 1 - hardness), 0, 1);
-        return 1 - u * u * (3 - 2 * u);
+        var cubic = u * u * (3 - 2 * u);
+        var quintic = u * u * u * (10 + u * (-15 + 6 * u));
+        return Math.Clamp(1 - cubic - Math.Clamp(smoothing, 0, 1) * (quintic - cubic), 0, 1);
+    }
+
+    // Only blend weights still under the brush. Never leave a trail over a gap,
+    // a different feature or a newly hidden point. Masks remain exact.
+    internal static void Stabilize(Dictionary<string, float> weights, IReadOnlyDictionary<string, float> previous,
+        string? last, string current, ModeSettings settings, float dt)
+    {
+        if (last == null || settings.Smoothing <= 0 || !float.IsFinite(dt) || dt <= 0 || dt > .15f ||
+            settings.Brush is BrushTool.Pull or BrushTool.Mask or BrushTool.Unmask ||
+            !HighlightRegion.IsolatedMatch(last, current)) return;
+        var retain = MathF.Exp(-dt / (.075f * settings.Smoothing));
+        foreach (var name in weights.Keys)
+            if (previous.TryGetValue(name, out var before)) weights[name] += (before - weights[name]) * retain;
     }
     internal static Dictionary<string, float> Weights(LiveBone primary, Vector3 centre, IReadOnlyDictionary<string, LiveBone> pose,
         IReadOnlyDictionary<string, Vector3> spots, ModeSettings settings, IReadOnlyList<Influence>? hit)
@@ -20,7 +35,7 @@ internal static class BrushEngine
         {
             if (Skip(bone.Name)) continue;
             var at = spots.GetValueOrDefault(bone.Name, bone.Model);
-            var weight = Falloff(Vector3.Distance(at, centre), settings.Radius, settings.Hardness);
+            var weight = Falloff(Vector3.Distance(at, centre), settings.Radius, settings.Hardness, settings.Smoothing);
             if (weight > .001f) result[bone.Name] = weight;
         }
         // Large areas can be far from their pivots. Include the joints that hold this exact triangle.
@@ -48,6 +63,11 @@ internal static class BrushEngine
             {
                 // In contact poses, upper and lower lids can be closer than two points on one lid.
                 if (region.Kind != other.Kind) result.Remove(name);
+                continue;
+            }
+            if (settings.Reach == BrushReach.Feature)
+            {
+                if (!HighlightRegion.IsolatedMatch(primary.Name, name)) result.Remove(name);
                 continue;
             }
             if (family == group && family != "other") continue;
@@ -115,7 +135,7 @@ internal static class BrushEngine
                         if (other.Name == bone.Name || !editor.CanChange(other.Name)) continue;
                         var d = skin != null && skin.TryGetValue(bone.Name, out var a) && skin.TryGetValue(other.Name, out var b)
                             ? Vector3.Distance(a, b) : Vector3.Distance(bone.Model, other.Model);
-                        var influence = w * Falloff(d, settings.Radius, settings.Hardness);
+                        var influence = w * Falloff(d, settings.Radius, settings.Hardness, settings.Smoothing);
                         if (influence <= 0) continue;
                         var neighbor = previous[other.Name];
                         position += Vector3.Transform(neighbor.Move, other.ModelRotation) * influence;

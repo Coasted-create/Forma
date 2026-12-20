@@ -118,6 +118,35 @@ internal static class StudioWorkflowTests
             HighlightRegion.IsolatedMatch("j_f_ulip_01_l","j_f_ulip_02_r") &&
             !HighlightRegion.IsolatedMatch("j_f_ulip_01_l","j_f_dlip_01_l") &&
             !HighlightRegion.IsolatedMatch("extraA","extraB"));
+        check("isolate: body, fingers, accessory and sided mod detail",
+            HighlightRegion.IsolatedMatch("j_asi_a_l", "iv_daitai_phys_l") &&
+            !HighlightRegion.IsolatedMatch("j_asi_a_l", "j_asi_b_l") &&
+            !HighlightRegion.IsolatedMatch("j_ude_a_l", "j_ude_b_l") &&
+            !HighlightRegion.IsolatedMatch("j_ude_a_l", "iv_nitoukin_r") &&
+            HighlightRegion.IsolatedMatch("j_hito_a_r", "iv_hito_c_r") &&
+            !HighlightRegion.IsolatedMatch("j_hito_a_r", "iv_asi_hito_a_r") &&
+            !HighlightRegion.IsolatedMatch("j_hito_a_l", "j_naka_a_l") &&
+            !HighlightRegion.IsolatedMatch("iv_asi_a_l", "j_hito_a_l"));
+        var groups = BoneGroup.Normalize([new(" Area# ", [nose,nose,"n_root","bad/part",left,"mod"]), new("area", [right])]);
+        opts.Hidden.Add(left);
+        opts.FocusGroup = groups.Single().Available(rest, opts);
+        var focused = new SurfaceFilter(opts);
+        check("group: normalize, filter to rig and preserve hidden points",
+            groups[0].Name == "Area" && groups[0].Bones.Length == 3 && opts.FocusGroup.SetEquals([nose]) &&
+            focused.Allows(nose) && !focused.Allows(left) && !focused.Allows(right) &&
+            !Newtonsoft.Json.JsonConvert.SerializeObject(opts).Contains("FocusGroup"));
+        opts.Hidden.Clear();
+        opts.FocusGroup = null;
+        var ramp = Enumerable.Range(0,101).Select(k => BrushEngine.Falloff(k / 100f, 1, .2f, 1)).ToArray();
+        check("brush: smooth weight edge and monotone ramp", ramp[20] == 1 && ramp[100] == 0 &&
+            ramp[99] < BrushEngine.Falloff(.99f,1,.2f) && ramp.SequenceEqual(ramp.OrderDescending()));
+        opts.Brush = BrushTool.Inflate;
+        var blend = new Dictionary<string, float> { [nose] = .2f };
+        var previousStroke = new Dictionary<string, float> { [nose] = 1, [left] = 1 };
+        BrushEngine.Stabilize(blend, previousStroke, left, nose, opts, .02f);
+        check("brush: entering a new feature never blends across it", blend[nose] == .2f);
+        BrushEngine.Stabilize(blend, previousStroke, nose, nose, opts, .02f);
+        check("brush: same-feature changes smooth without trailing off the brush", blend.Count == 1 && blend[nose] is > .2f and < 1);
         var weights = BrushEngine.Weights(rest[nose], rest[nose].Model, rest, new Dictionary<string,Vector3>(), opts,
             [new(left, .5f), new("j_kosi",1f)]);
         check("brush: feature confines nose despite skin bleed", weights.Count >= 3 && weights.Keys.All(k => AnatomyGroups.GroupOf(k)=="nose"));

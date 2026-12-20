@@ -141,6 +141,12 @@ try {
     $refine = @{title='Refine';layerId='c'*32}
     $patch = Read-FormaTestText (Invoke-FormaTestTool 'forma_preview' ($guard + $refine + @{sliders=@{nose=0.25};strength=0.7}))
     Assert-FormaRpc ($patch.edit.layerId -ceq $refine.layerId -and $patch.edit.strength -eq 0.7 -and $patch.edit.sliders.nose -eq 0.25) 'patch by layer ID and weight'
+    $delta = Read-FormaTestText (Invoke-FormaTestTool 'forma_preview' ($guard + $refine + @{sliders=@{nose=-0.25};relative=$true}))
+    Assert-FormaRpc ($delta.edit.relative -and $delta.edit.sliders.nose -eq -0.25 -and $delta.edit.layerId -ceq $refine.layerId) 'relative edit preserves the signed delta and layer'
+    foreach ($invalid in @(@{sliders=@{nose=0.251}}, @{sliders=@{nose=0}}, @{sliders=@{nose=0.1};strength=0.5})) {
+        Assert-FormaRpc ((Invoke-FormaTestTool 'forma_preview' ($guard + $refine + @{relative=$true} + $invalid)).isError) 'reject unsupported relative edit'
+    }
+    Assert-FormaRpc ((Invoke-FormaTestTool 'forma_preview' ($guard + @{title='Invalid';relative=$true;sliders=@{nose=0.02}})).isError) 'relative edits require a previous layer'
     $choose = Read-FormaTestText (Invoke-FormaTestTool 'forma_preview' ($guard + $refine + @{choose=$true}))
     Assert-FormaRpc ($choose.edit.choose) 'choose by layer ID'
     $options = @(@{title='One';sliders=@{nose=0.15}}, @{title='Two';sliders=@{nose=0.25}})

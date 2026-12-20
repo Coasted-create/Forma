@@ -93,6 +93,37 @@ internal static class BodyStudioTests
             BodyStudioView.Visible(BodyStudioView.Part("face", 1), uint.MaxValue, false) != 0 &&
             BodyStudioView.Visible(BodyStudioView.Part("hair", 10), uint.MaxValue, true) != 0 &&
             BodyStudioView.Visible(BodyStudioView.Part("hair", 10), 0, false) == 0);
+        var poses = new[] { StudioPose.Relaxed, StudioPose.Forward, StudioPose.Raised, StudioPose.Hips };
+        var wrists = poses.Select(p => StudioRig.Pose(live, p, out _)["n_hte_l"].Model).ToArray();
+        check("studio: four additional poses keep live skeleton unchanged", wrists.Distinct().Count() == 4 &&
+            wrists[2].Y > .8f && wrists[1].Z > .35f && live.SequenceEqual(original));
+        var cloth = Patch(0);
+        cloth.Uvs = [0,0,1,0,.5f,1,0,0];
+        var uvScene = new SurfacePicker();
+        uvScene.Add(cloth, "body", 1);
+        var colors = new StudioMaterials();
+        var redBlue = new TexImage { Width = 2, Height = 1, Rgba = [255,0,0,255,0,0,255,255] };
+        colors.Set(1, 0, new(redBlue, null, null, [], false, false, false));
+        var painted = new BodyStudioRenderer(uvScene, _ => colors);
+        var frame = painted.Render(view, live, rest, default);
+        check("studio: barycentric material UVs sample both sides and count visible meshes",
+            frame.Textured == 1 && frame.Visible == 1 && frame.Pixels[centre - 40] > 80 &&
+            frame.Pixels[centre - 38] == 0 && frame.Pixels[centre + 42] > 80 && frame.Pixels[centre + 40] == 0);
+        var dawn = painted.Render(view with { Backdrop = StudioBackdrop.Dawn, Warmth = 1 }, live, rest, default);
+        check("studio: warm gradient has distinct top and bottom", dawn.Pixels[0] != dawn.Pixels[^4]);
+        var file = new byte[88];
+        file[4] = 0x50; file[5] = 0x14; file[8] = 2; file[10] = 1; file[14] = 1; file[28] = 80;
+        file[82] = file[83] = file[84] = file[87] = 255;
+        check("studio: bounded texture decode and invalid format rejection",
+            StudioMaterials.LoadTexture("chara/test.tex", _ => file, 2)?.Rgba.SequenceEqual(redBlue.Rgba) == true &&
+            StudioMaterials.LoadTexture("chara/test.tex", _ => file, 1) == null &&
+            StudioMaterials.LoadTexture("chara/test.tex", _ => file[..84], 2) == null &&
+            StudioMaterials.LoadTexture("../test.tex", _ => throw new Exception(), 2) == null);
+        var originalMaterial = new LiveModel(1, "chara/test.mdl", 1, 0, [new("chara/test.mtrl", ["chara/test.tex"])]);
+        var changedMaterial = originalMaterial with { Materials = [new("chara/test.mtrl", ["chara/other.tex"])] };
+        check("studio: material-only changes invalidate a texture snapshot",
+            LiveSurface.SameMaterials([originalMaterial], [originalMaterial]) &&
+            !LiveSurface.SameMaterials([originalMaterial], [changedMaterial]));
         var lighting = studio.Render(view with { Light = StudioLighting.High }, live, rest, default);
         check("body studio: changing light and background alters clay and backdrop independently",
             front[0] != lighting.Pixels[0] && front[centre] != lighting.Pixels[centre]);

@@ -8,6 +8,7 @@ public sealed partial class SculptWindow
 {
     private readonly record struct Target(LiveBone Bone, Vector2 At, GrabKind Kind = GrabKind.Dot, int Axis = 0, SurfaceHit? Hit = null);
     private Dictionary<string, float> _stroke = [];
+    private string? _brushAnchor;
     private Vector2 _stackAt;
     private SurfaceHit? _dragHit;
     private readonly List<SurfacePatch> _highlights = new(160);
@@ -130,9 +131,10 @@ public sealed partial class SculptWindow
         var weights = Modes.Has(Tools.Brush)
             ? BrushEngine.Weights(primary, hit?.Position ?? _skin.GetValueOrDefault(primary.Name, primary.Model), Sculptor.Live, _skin, Prefs, hit?.Weights)
             : SmartSculptService.Weights(primary, Sculptor.Live, hit?.Weights, Prefs.Spread,
-                Modes.Has(Tools.Smart) && Prefs.Smart, Modes.Has(Tools.Multi) && _selection.Contains(primary.Name) ? _selection : null,
+                Modes.Has(Tools.Smart) && Prefs.Smart, _joinGroup && Prefs.FocusGroup?.Contains(primary.Name) == true ? Prefs.FocusGroup :
+                    Modes.Has(Tools.Multi) && _selection.Contains(primary.Name) ? _selection : null,
                 skin: _skin, locked: Sculptor.Locked);
-        if (Modes.Has(Tools.Surface) && weights.Count > 1)
+        if ((Modes.Has(Tools.Surface) || Prefs.FocusGroup != null) && weights.Count > 1)
         {
             var filter = new SurfaceFilter(Prefs);
             foreach (var name in weights.Keys)
@@ -167,7 +169,8 @@ public sealed partial class SculptWindow
         _origin = root.World - Vector3.Transform(root.Model * _rootScale, _rootRotation);
         var radius = 5 * s * Config.DotSize;
         var points = Modes.Has(Tools.Points) ? ProjectPoints(bones, radius) : [];
-        var gizmo = Modes.Has(Tools.Gizmo) && _selected != null && bones.TryGetValue(_selected, out var selected) &&
+        var gizmo = Modes.Has(Tools.Gizmo) && _selected != null && (Prefs.FocusGroup == null || new SurfaceFilter(Prefs).Allows(_selected)) &&
+            bones.TryGetValue(_selected, out var selected) &&
             (_dragging == null || _dragKind != GrabKind.Dot) ? BuildGizmo(AtSkin(selected), s) : null;
         var over = ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow | ImGuiHoveredFlags.AllowWhenBlockedByActiveItem | ImGuiHoveredFlags.AllowWhenBlockedByPopup);
         var ours = _grabMin is { } min && mouse.X >= min.X && mouse.Y >= min.Y && mouse.X <= min.X + _grabSize.X && mouse.Y <= min.Y + _grabSize.Y;
@@ -180,8 +183,15 @@ public sealed partial class SculptWindow
             if (Modes.Has(Tools.Brush) && Prefs.Brush != BrushTool.Pull && _dragKind == GrabKind.Dot && !_turning)
             {
                 var fresh = SurfaceUnderMouse(bones, mouse, s);
-                _stroke = fresh is { } hover ? Weights(hover.Bone, hover.Hit) : [];
-                if (fresh is { } adjusted) target = adjusted;
+                if (fresh is { } hover)
+                {
+                    var flowing = Weights(hover.Bone, hover.Hit);
+                    BrushEngine.Stabilize(flowing, _stroke, _brushAnchor, hover.Bone.Name, Prefs, io.DeltaTime);
+                    _stroke = flowing;
+                    _brushAnchor = hover.Bone.Name;
+                    target = hover;
+                }
+                else { _stroke.Clear(); _brushAnchor = null; }
             }
         }
         else if (free)
@@ -260,6 +270,7 @@ public sealed partial class SculptWindow
                     else _selected = current.Bone.Name;
                 }
                 _dragging = current.Bone.Name;
+                _brushAnchor = current.Bone.Name;
                 _stroke = Weights(current.Bone, current.Hit);
                 _grabOffset = (current.Hit?.Position ?? current.Bone.Model) - current.Bone.Model;
                 if (_plugin.CameraAllowed && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))

@@ -15,3 +15,7 @@ Private development fork of Sculpt+ 0.2.2, revision c6d5782c3507ed1cf830ecb66349
 The plugin identity, user interface, editing tools, safety checks, storage,
 tests and build configuration have been modified for Forma.
 Forma is independent of the upstream projects. No endorsement is implied.
+
+Forma uses material, texture and body family readers adapted from Mod Closet 2
+and Forma Closet, Copyright 2026 Coasted-create and contributors, licensed
+under the Apache License, Version 2.0. No game assets are included.

@@ -67,7 +67,7 @@ internal static class PluginSmokeTests
             using (var plugin = (Plugin)ctor.Invoke(ctor.GetParameters().Select(x => host.Get(x.ParameterType)).ToArray()))
             {
                 check("host: Forma identity and exact development build", plugin is IDalamudPlugin &&
-                    typeof(Plugin).Assembly.GetName().Name == "Forma" && typeof(Plugin).Assembly.GetName().Version == new Version(2, 3, 2, 0));
+                    typeof(Plugin).Assembly.GetName().Name == "Forma" && typeof(Plugin).Assembly.GetName().Version == new Version(2, 9, 0, 0));
                 check("host: one Forma command, separate settings and UI", host.Commands.Keys.SequenceEqual(["/forma"]) &&
                     Loc.Language == "de" && plugin.Config.Version == Configuration.CurrentVersion && plugin.Window.WindowName.StartsWith("Forma"));
                 check("host: only requested public Customize+ IPC calls registered", host.Readers.Count == 7 &&
@@ -77,7 +77,7 @@ internal static class PluginSmokeTests
                 check("host: plugin subscriptions initialized", host.Subscriptions.SetEquals(["Update", "Draw", "LanguageChanged", "OpenMainUi", "OpenConfigUi"]));
                 check("host: no native hooks or game access in unsupported process", !plugin.GameCompatible && plugin.CurrentActor() == null &&
                     !plugin.Speed.Listening && !plugin.Sculptor.Start() && !host.Calls.Any(c => c.StartsWith("HookFrom")));
-                check("host: optional wardrobe safe by default", host.Endpoints.Count == 5 &&
+                check("host: optional wardrobe safe by default", host.Endpoints.Count == 6 && host.Endpoints.ContainsKey("Forma.Closet.v1") &&
                     host.Endpoints.All(x => x.Key.StartsWith("Forma.")) &&
                     (int)host.Endpoints["Forma.ApiVersion"].DynamicInvoke()! == 1 &&
                     (bool)host.Endpoints["Forma.WearShape"].DynamicInvoke("A")! == false &&
@@ -88,6 +88,9 @@ internal static class PluginSmokeTests
                 check("host: /forma opens", plugin.Window.IsOpen);
                 command.Handler("/forma", "stop");
                 check("host: /forma stop closes", !plugin.Window.IsOpen && !plugin.Sculptor.Active);
+                command.Handler("/forma", "closet");
+                check("host: pairing shortcut does not grant access or start a preview",
+                    plugin.Window.IsOpen && !plugin.Sculptor.Active && !plugin.Config.AllowWardrobe);
                 command.Handler("/forma", "reset");
                 check("host: /forma reset without session", plugin.Window.IsOpen && !plugin.Sculptor.CleanupPending);
             }

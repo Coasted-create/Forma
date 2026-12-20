@@ -20,6 +20,11 @@ public sealed class Plugin : IDalamudPlugin
     private long _compatibilityAt;
     internal bool GameCompatible { get; } = LiveEditorEnvironment.Compatible();
     internal bool OtherPoseTools { get; private set; }
+    internal bool ClosetLoaded { get; private set; }
+    internal void OpenClosetSetup()
+    {
+        if (ClosetLoaded) _commands.ProcessCommand("/formacloset setup");
+    }
     internal int OtherSculptors { get; private set; }
     internal bool AllowVisualsOnce { get; set; }
     internal bool VisualToolsAllowed => GameCompatible && (!OtherPoseTools || AllowVisualsOnce);
@@ -159,6 +164,7 @@ public sealed class Plugin : IDalamudPlugin
                 Cammy.Refresh(loaded.Contains("Cammy", StringComparer.OrdinalIgnoreCase));
                 OtherPoseTools = loaded.Any(x => x.Equals("Brio", StringComparison.OrdinalIgnoreCase) || x.Equals("Ktisis", StringComparison.OrdinalIgnoreCase));
                 OtherSculptors = loaded.Count(x => x == "SculptPlus");
+                ClosetLoaded = loaded.Contains("FormaCloset", StringComparer.OrdinalIgnoreCase);
             }
             if (Camera.On && !CameraAllowed) Camera.End();
             Sculptor.Views?.Expire();
@@ -182,6 +188,9 @@ public sealed class Plugin : IDalamudPlugin
     {
         switch (args.Trim().ToLowerInvariant())
         {
+            case "closet":
+                Window.OpenPairing();
+                break;
             case "reset":
                 Sculptor.Emergency();
                 Window.IsOpen = true;
@@ -204,16 +213,22 @@ public sealed class Plugin : IDalamudPlugin
     {
         var pi = PluginInterface;
 
+        var closet = pi.GetIpcProvider<string,string>("Forma.Closet.v1");
+        closet.RegisterFunc(input => Framework.IsInFrameworkUpdateThread
+            ? Sculptor.ClosetRequest(input) : """{"ok":false,"error":"wrong_thread"}""");
+        _ipc.Add(new Unregister(closet.UnregisterFunc));
+
         var version = pi.GetIpcProvider<int>("Forma.ApiVersion");
         version.RegisterFunc(() => 1);
         _ipc.Add(new Unregister(version.UnregisterFunc));
 
         var shapes = pi.GetIpcProvider<List<string>>("Forma.GetShapes");
-        shapes.RegisterFunc(() => Framework.IsInFrameworkUpdateThread && Sculptor.StorageReady ? Sculptor.Library.Shapes.Select(s => s.Name).ToList() : new List<string>());
+        shapes.RegisterFunc(() => Config.AllowWardrobe && Framework.IsInFrameworkUpdateThread && Sculptor.StorageReady
+            ? Sculptor.Library.Shapes.Where(s=>s.Feature==null).Select(s => s.Name).ToList() : new List<string>());
         _ipc.Add(new Unregister(shapes.UnregisterFunc));
 
         var worn = pi.GetIpcProvider<string>("Forma.GetWornShape");
-        worn.RegisterFunc(() => Framework.IsInFrameworkUpdateThread ? Sculptor.WornShape()?.Name ?? string.Empty : string.Empty);
+        worn.RegisterFunc(() => Config.AllowWardrobe && Framework.IsInFrameworkUpdateThread ? Sculptor.WornShape()?.Name ?? string.Empty : string.Empty);
         _ipc.Add(new Unregister(worn.UnregisterFunc));
 
         var wear = pi.GetIpcProvider<string, bool>("Forma.WearShape");

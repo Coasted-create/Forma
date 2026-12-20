@@ -31,7 +31,12 @@ public sealed partial class SculptWindow
         "j_kubi" => Loc.T("Neck"),
         "j_te_l" or "j_te_r" => Loc.T("Hands"),
         "j_asi_a_l" or "j_asi_a_r" => Loc.T("Thighs"),
-        "j_asi_b_l" or "j_asi_b_r" => Loc.T("Calves"),
+        "j_asi_b_l" or "j_asi_b_r" => Loc.T("Knees"),
+        "j_asi_c_l" or "j_asi_c_r" => Loc.T("Calves"),
+        "n_hhiji_l" or "n_hhiji_r" => Loc.T("Elbows"),
+        "n_hte_l" or "n_hte_r" => Loc.T("Wrists"),
+        "j_sako_l" or "j_sako_r" or "n_hkata_l" or "n_hkata_r" => Loc.T("Shoulders"),
+        "j_asi_e_l" or "j_asi_e_r" => Loc.T("Toes"),
         "j_ude_a_l" or "j_ude_a_r" => Loc.T("Upper arms"),
         "j_ude_b_l" or "j_ude_b_r" => Loc.T("Forearms"),
         _ => GroupLabel(GroupOf(name))
@@ -77,6 +82,8 @@ public sealed partial class SculptWindow
                 if (Config.ShowHints) Wrapped(Theme.Faint, Loc.T("Connected follows nearby joints. Feature keeps lips and lids separate. Radius crosses boundaries."));
                 Number(Loc.T("Radius"), Prefs.Radius * 1000, 2, 400, "%.0f mm", v => Prefs.Radius = v / 1000);
                 Number(Loc.T("Strength"), Prefs.Strength * 100, 1, 100, "%.0f %%", v => Prefs.Strength = v / 100);
+                Number(Loc.T("Smoothing"), Prefs.Smoothing * 100, 0, 100, "%.0f %%", v => Prefs.Smoothing = v / 100);
+                Tip(Loc.T("Soften brush edges and stabilize weight changes during a stroke."));
                 Number(Loc.T("Hardness"), Prefs.Hardness * 100, 0, 100, "%.0f %%", v => Prefs.Hardness = v / 100);
             }
             else Choice("operation", Prefs.Operation, v => Prefs.Operation = v);
@@ -100,6 +107,12 @@ public sealed partial class SculptWindow
         }
         if (Modes.Has(Tools.Surface) && (_surface.Problem.Length > 0 || !Sculptor.ByRestPose))
             Wrapped(Theme.Warn, !Sculptor.ByRestPose ? Loc.T("Rest pose mismatch. Using anatomical points.") : _surface.Problem);
+        if (Prefs.FocusGroup != null)
+        {
+            Wrapped(Theme.Accent, Loc.T("Group focus") + " · " + _focusedName);
+            if (!brush && !Modes.Has(Tools.Multi)) ImGui.Checkbox(Loc.T("Transform together"), ref _joinGroup);
+            if (ImGui.SmallButton(Loc.T("Release group"))) ReleaseGroup();
+        }
         if (_isolated != null)
         {
             Wrapped(Theme.Accent, Loc.T("Isolated surface") + " · " + (FeatureLabel.For(_isolated) ?? RegionTitle(_isolated)));
@@ -180,6 +193,7 @@ public sealed partial class SculptWindow
                     Sculptor.Changed();
                 }
         }
+        if (Modes.Has(Tools.Surface) || points || Modes.Has(Tools.Gizmo)) BoneGroupsPanel(bones, s);
         if (ImGui.CollapsingHeader(Loc.T("Tool settings")))
         {
             Number(Loc.T("Sensitivity"), Prefs.Sensitivity, .1f, 3, "%.2f ×", v => Prefs.Sensitivity = v);

@@ -12,14 +12,14 @@ internal sealed class ChatPreview(Sculptor editor, bool editAccess = true, Chara
     internal string Session => _session;
     private readonly LocalActor? _owner = editor.Actor;
     private string _token = "";
-    private (long Revision, int Rig, string Document, int Grants, string Style) _seen;
+    private (long Revision, int Rig, string Document, int Grants, string Style, string? Linked) _seen;
     private EditStep? _lastChatStep;
     private string? _undoAt;
     private static readonly JsonDocumentOptions Options = new() { AllowDuplicateProperties = false, MaxDepth = 8 };
 
     private void Refresh()
     {
-        var current = (editor.Revision, editor.RigVersion, editor.Document.Snapshot(), editor.AssistantGrantRevision, editor.AssistantStyle);
+        var current = (editor.Revision, editor.RigVersion, editor.Document.Snapshot(), editor.AssistantGrantRevision, editor.DesignKey, editor.ClosetToken);
         if (current == _seen) return;
         views?.Discard();
         _seen = current;
@@ -115,6 +115,13 @@ internal sealed class ChatPreview(Sculptor editor, bool editAccess = true, Chara
             if (op == "controls")
             {
                 editor.DescribeAssistantLayers(reply);
+                reply["compatibility"] = new JObject
+                {
+                    ["modelHints"] = new JArray(editor.BodyFamilies), ["sharedSkinHints"] = new JArray(editor.SkinFamilies),
+                    ["additional"] = editor.Health.Additional, ["missingParents"] = editor.Health.Orphans.Length,
+                    ["loops"] = editor.Health.Cycles.Length, ["invalid"] = editor.Health.Invalid.Length,
+                    ["missingMirrors"] = editor.Health.MissingMirrors.Length, ["restPose"] = editor.ByRestPose
+                };
                 var sliders = new JArray();
                 foreach (var slider in Sculptor.Sliders)
                 {
@@ -146,7 +153,7 @@ internal sealed class ChatPreview(Sculptor editor, bool editAccess = true, Chara
     private static AssistantEdit ParseEdit(JsonElement data, bool variant = false)
     {
         if (variant) Fields(data, "title", "sliders", "bones", "strength");
-        else Fields(data, "title", "sliders", "bones", "strength", "layerId", "replace", "choose", "variants");
+        else Fields(data, "title", "sliders", "bones", "strength", "layerId", "replace", "choose", "variants", "relative");
         var sliders = new Dictionary<string, float>(StringComparer.Ordinal);
         if (data.TryGetProperty("sliders", out var values))
             foreach (var p in values.EnumerateObject()) sliders.Add(p.Name, p.Value.GetSingle());
@@ -166,7 +173,8 @@ internal sealed class ChatPreview(Sculptor editor, bool editAccess = true, Chara
         var choose = data.TryGetProperty("choose", out var c) && c.GetBoolean();
         var variants = data.TryGetProperty("variants", out var items)
             ? items.EnumerateArray().Select(v => ParseEdit(v, true)).ToArray() : null;
-        return new(Text(data, "title"), sliders, bones, id, strength, replace, choose, variants);
+        return new(Text(data, "title"), sliders, bones, id, strength, replace, choose, variants,
+            data.TryGetProperty("relative", out var rel) && rel.GetBoolean());
     }
 
     private static string Text(JsonElement obj, string key) => obj.GetProperty(key).GetString() ?? throw new InvalidDataException();
@@ -190,6 +198,7 @@ public sealed partial class Sculptor
     private PreviewPipe? _chatPipe;
     private Func<string, string>? _chatHandler;
     internal string? AssistantSession { get; private set; }
+    private string? _viewGrant;
     internal bool AssistantContact { get; private set; }
     internal void RecordAssistantContact(string session)
     {
@@ -221,7 +230,9 @@ public sealed partial class Sculptor
         ChatEdits = edits;
         // Changing permissions invalidates every earlier session id and ticket.
         var chat = new ChatPreview(this, edits, views);
+        _job=null;
         AssistantSession = chat.Session;
+        _viewGrant = views == null ? null : Guid.NewGuid().ToString("N");
         AssistantContact = false;
         _chatHandler = chat.Process;
     }
@@ -236,14 +247,17 @@ public sealed partial class Sculptor
             return;
         }
         Views?.Expire();
+        PumpClosetChat();
         _chatPipe.Pump(_chatHandler!);
     }
 
     internal void DisableChat()
     {
         ClearAssistantPermissions();
+        _job=null;
         _chatHandler = null;
         AssistantSession = null;
+        _viewGrant = null;
         AssistantContact = false;
         Views?.Discard();
         Views = null;

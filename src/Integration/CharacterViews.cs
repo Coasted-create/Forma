@@ -25,6 +25,7 @@ internal sealed class CharacterViews(bool allowBody, Func<bool, CharacterCrop?> 
     private (string Ticket, string Revision, string Reason)? _failed;
     private long _nextStart;
     private long Now => clock?.Invoke() ?? Environment.TickCount64;
+    internal DesignerPair? Pair { get; set; }
     internal bool AllowBody => allowBody;
     internal bool AllowAngles => allowBody && turn != null;
     internal bool AllowFaceAngles => portrait != null;
@@ -32,6 +33,11 @@ internal sealed class CharacterViews(bool allowBody, Func<bool, CharacterCrop?> 
     internal string CameraState => camera?.Invoke() ?? "current";
     internal bool Turning => _pending?.Turn != null;
     internal long LastRequest { get; private set; } = -1;
+
+    internal void CancelTicket(string? token)
+    {
+        if (token != null && _pending?.Ticket == token) Discard();
+    }
 
     internal void Discard()
     {
@@ -187,6 +193,7 @@ internal sealed class CharacterViews(bool allowBody, Func<bool, CharacterCrop?> 
             byte[] jpeg = work.Picture.Result;
             if (jpeg.Length is < 5 or > 180000 || jpeg[0] != 255 || jpeg[1] != 216 || jpeg[2] != 255 ||
                 jpeg[^2] != 255 || jpeg[^1] != 217) return "The game view was invalid.";
+            Pair?.Add(string.Join(" · ", new[] { work.Scope, work.Angle ?? "current", work.Feature }.Where(s => s != null)), jpeg);
             reply["mime"] = "image/jpeg";
             reply["jpeg"] = Convert.ToBase64String(jpeg);
             if (work.Guide?.Settled is { } lens && work.Angle != null)

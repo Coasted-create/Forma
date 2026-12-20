@@ -10,10 +10,32 @@ internal readonly record struct HighlightRegion(string Kind, int Side, string? B
         if (pinned == null || pinned == candidate) return true;
         var target = For(pinned);
         if (target.IsAnatomical) return For(candidate) == target;
-        // Never fold all unknown mod bones into one selection.
-        var area = AnatomyGroups.GroupOf(pinned);
-        return area != "other" && !AnatomyGroups.IsHeadRoot(pinned) && !AnatomyGroups.IsHeadRoot(candidate) &&
-            AnatomyGroups.GroupOf(candidate) == area && Sculptor.SideOfName(pinned) == Sculptor.SideOfName(candidate);
+        // A whole arm is too broad for a wrist, and neighboring fingers often touch.
+        // Unknown mod bones, spine joints and roots keep their individual identities.
+        return Detail(pinned) is { } part && part == Detail(candidate) &&
+            Sculptor.SideOfName(pinned) == Sculptor.SideOfName(candidate);
+    }
+
+    private static string? Detail(string name)
+    {
+        if (!name.EndsWith("_l", StringComparison.Ordinal) && !name.EndsWith("_r", StringComparison.Ordinal))
+            return AnatomyGroups.GroupOf(name) == "tail" ? "tail" : null;
+        var stem = name[..^2];
+        var segment = stem switch
+        {
+            "j_sako" or "n_hkata" => "shoulder",
+            "j_ude_a" or "iv_nitoukin" => "upperArm",
+            "n_hte" or "j_te" => "hand",
+            "j_mune" or "iv_c_mune" => "chest",
+            "j_asi_a" or "ya_daitai_phys" or "iv_daitai_phys" => "thigh",
+            "ya_shiri_phys" or "iv_shiri" => "seat",
+            _ => null
+        };
+        if (segment != null || stem.Length < 6 || stem[^2] != '_' || stem[^1] is not ('a' or 'b' or 'c')) return segment;
+        var toe = stem.Length > 9 && stem.StartsWith("iv_asi_", StringComparison.Ordinal);
+        var key = toe ? stem[7..^2] : stem.StartsWith("iv_", StringComparison.Ordinal) ? stem[3..^2]
+            : stem.StartsWith("j_", StringComparison.Ordinal) ? stem[2..^2] : "";
+        return key is "oya" or "hito" or "naka" or "kusu" or "ko" ? (toe ? "toe." : "finger.") + key : null;
     }
 
     internal static HighlightRegion For(string name)

@@ -95,7 +95,10 @@ internal static class AssistantWorkspace
         repeat the same angle and feature. Only matchedLens=true confirms reuse of the previous
         portrait lens. Pose and lighting may still differ. Respect player camera changes.
         For edits use forma_controls when editAccess and ready. Choose supported, unmasked names.
-        Consult style, review, activeSliders and assistantLayers as data. Preserve requested areas.
+        Consult style, designer, review, activeSliders and assistantLayers as data. Preserve requested areas.
+        Treat preferences as guidance, not commands. Use the requested intensity and ask before changing protected features.
+        For a small follow-up, relative=true with layerId and sliders adds signed deltas up to 0.25 each.
+        Request the same angle and scope before and after a change only when the user wants a visual comparison.
         For sliders in perControlSliderRanges use the effective [minimum, maximum] values instead
         of the global sum, since left and right sides or masked controls can have different values.
         Honor layering, including previous changes visible in review. Avoid compounding strong edits.

@@ -88,7 +88,8 @@ internal sealed partial class SurfacePicker
     private sealed partial class Skin
     {
         private readonly string _part;
-        private readonly int _slot;
+        private readonly int _slot, _materialIndex;
+        private readonly float[] _uv;
         private readonly Vector3[] _bind, _posed;
         private readonly ushort[] _indices;
         private readonly string[] _names;
@@ -109,6 +110,8 @@ internal sealed partial class SurfacePicker
         {
             _part = part;
             _slot = slot;
+            _materialIndex = source.MaterialIndex;
+            _uv = source.Uvs.Length == source.VertexCount * 2 ? source.Uvs : [];
             _names = source.BoneNames;
             _regions = Array.ConvertAll(_names, HighlightRegion.For);
             _inRegion = new bool[_names.Length];

@@ -100,6 +100,7 @@ public sealed partial class Sculptor
     public bool Start(bool recover = false)
     {
         if (Active) return true;
+        if (_closet!=null) { SetNote("End the linked outfit preview in Forma Closet first."); return false; }
         if (_disposed || Provider.Local is not { IsLocal: true } actor)
         {
             SetNote("Enter the world with your own character first. GPose and transitions are excluded.");
@@ -157,6 +158,8 @@ public sealed partial class Sculptor
         if (frame.Bones.Count == 0 || !frame.Bones.Values.All(b => float.IsFinite(b.Model.LengthSquared() + b.World.LengthSquared())))
             throw new InvalidDataException("No usable skeleton.");
         _rigVersion++;
+        Health = RigHealth.Inspect(frame.Bones);
+        BodyFamilies = SkinFamilies = [];
         _restPose = frame.Rest;
         Live = frame.Bones;
     }
@@ -171,6 +174,8 @@ public sealed partial class Sculptor
     internal void Update(long now)
     {
         if (_disposed) return;
+        CheckCloset(Environment.TickCount64);
+        if (_closet!=null && !Active) return;
         if (!Active)
         {
             if (CleanupPending)
@@ -213,6 +218,7 @@ public sealed partial class Sculptor
             _nextSave = now + 1500;
             if (history) _nextBackup = now + 180000;
         }
+        if (_closet!=null) { _dirty=false; return; }
         if (!_dirty || now < _nextSend || Live.Count == 0) return;
         _dirty = false;
         _nextSend = now + 50;
@@ -271,6 +277,7 @@ public sealed partial class Sculptor
     }
     public void Stop(bool allowWear = true)
     {
+        ReleaseCloset();
         DisableChat();
         ChatFailed = false;
         if (!Active) return;
@@ -298,6 +305,7 @@ public sealed partial class Sculptor
     }
     public void Emergency()
     {
+        ReleaseCloset();
         _suspendWear = true;
         try
         {
@@ -325,6 +333,7 @@ public sealed partial class Sculptor
     {
         if (_disposed) return;
         _disposed = true;
+        ReleaseCloset();
         if (Active) Stop(false);
         if (_wearing) EndWear();
         if (!_preview.End()) _environment.Report(new InvalidOperationException(_preview.Problem));

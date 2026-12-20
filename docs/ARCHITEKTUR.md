@@ -1,4 +1,4 @@
-# Forma 2.3.2 · Architecture and scope
+# Forma 2.9.0 · Architecture and scope
 
 For Body Studio, the shared model loader skips the simplified full-body model in slot 15 before decoding and retains connectors in slots 13 and 14. The original equipment file determines the source skeleton and the wearer determines the target. A background worker fits shared equipment using bone weights and inheritance in `human.pbd`, using the Penumbra-resolved file when available. Picking and shape review use the same calculation. Hiding parts affects only the studio image.
 
@@ -39,8 +39,23 @@ Forma has its own project, assembly, Dalamud identity, command, resources, setti
 | 2.1 | References | Local image pair, normalized spans and bounded slider values |
 | 2.2 | Surfaces and brushes | Anatomical isolation, connected areas, tangential pinch and spread, quaternion smoothing |
 | 2.3 | Library | Partial presets, saved control selection, weighted layer blending, version images and A/B |
+| 2.4 | Navigation | Labeled sections, compact selectors, guide, contextual help and a dedicated Reference section |
+| 2.5 | Portrait matching | Local facial landmarks, pupil seeding, manual corrections and normalized span comparisons |
+| 2.6 | Body Studio | UV sampling, diffuse decoding, lighting, backgrounds and seven pose choices |
+| 2.7 | Designer | Named preferences, feedback, authorized relative refinements and in-memory comparisons |
+| 2.8 | Sculpting | Focused bone groups, anatomical selection and smoother strokes |
+| 2.9 | Compatibility | Skeleton diagnostics, model and skin hints, version-aware shape links and compatible copies |
 
-One development build combines phases 1.7–2.3. Studio poses affect only a skeleton copy. Shape review uses the live pose. A bounded test compares triangle edges across meshes. Cross-sections measure width by height in four projections. Arms and clothing can affect width. Measurements are advisory and trigger no automatic corrections.
+The current release combines the 2.4–2.9 milestones. Studio poses affect only a skeleton copy. Shape review uses the live pose. A bounded test compares triangle edges across meshes. Cross-sections measure width by height in four projections. Arms and clothing can affect width. Measurements are advisory and trigger no automatic corrections.
+
+## Optional wardrobe integration
+
+The two plugins use a versioned string IPC endpoint, `Forma.Closet.v1`. Neither plugin references the other's assembly. The optional paired test runner references the two test projects in sibling checkouts. The production plugins only exchange bounded JSON.
+
+- **Shapes.** Listing and wearing require the persistent wardrobe permission and a loaded character library. A preset link carries an ID, a revision and a display name. Feature-only presets stay out of the catalog. A linked preview belongs to one player and has an eight-second expiry. Closing Closet, changing characters or revoking access releases it. A missed heartbeat is handled on the next framework update.
+- **Confirmation.** Closet checks the shape before the equipment transaction and confirms the wear choice after the equipment step succeeds. Forma checks the current rig again. If confirmation fails, Closet attempts to restore equipment. The operations span separate plugins and storage systems. A process crash can interrupt recovery. Check both sides after interruption.
+- **Chat.** Views and numeric edits use the editor's existing permission session. Closet submits one request at a time. Forma services it on an eligible draw frame. Changing permissions discards queued work. The wardrobe revision and editor revision are independent. Canceling a view is restricted to its own ticket. Manual Studio pins use an in-memory path separate from assistant results.
+- **Rendering.** Body Studio uses bounded material and texture reads from attached models. Decoding runs outside drawing. Texture support is approximate. Live camera captures are separate from synthetic Studio renders.
 
 ## Assistant and camera
 

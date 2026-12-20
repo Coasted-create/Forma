@@ -9,19 +9,25 @@ internal static class ModelSource
         => ReadResource(path, game, remaining, ".mdl");
     internal static byte[]? ReadFit(string path, Func<string, byte[]?> game)
         => ReadResource(path, game, 8 * 1024 * 1024, ".pbd");
-    private static byte[]? ReadResource(string path, Func<string, byte[]?> game, int remaining, string extension)
+    internal static bool ValidResource(string path, string extension)
     {
-        if (remaining <= 0 || string.IsNullOrWhiteSpace(path) || !path.EndsWith(extension, StringComparison.OrdinalIgnoreCase)) return null;
-        int limit = Math.Min(remaining, PerFile);
+        if (string.IsNullOrWhiteSpace(path) || !path.EndsWith(extension, StringComparison.OrdinalIgnoreCase)) return false;
         var normalized = path.Replace('\\', '/');
-        if (normalized.StartsWith("//", StringComparison.Ordinal) || normalized.Split('/').Any(s => s == "..")) return null;
+        if (normalized.StartsWith("//", StringComparison.Ordinal) || normalized.Split('/').Any(s => s == "..")) return false;
+        if (!Path.IsPathRooted(path)) return !path.Contains(':');
+        return Path.IsPathFullyQualified(path) && path.Length >= 4 && path[1] == ':' && !path.AsSpan(2).Contains(':') &&
+            new DriveInfo(Path.GetPathRoot(path)!).DriveType is DriveType.Fixed or DriveType.Removable;
+    }
+
+    internal static byte[]? ReadResource(string path, Func<string, byte[]?> game, int remaining, string extension)
+    {
+        if (remaining <= 0 || !ValidResource(path, extension)) return null;
+        int limit = Math.Min(remaining, PerFile);
         if (!Path.IsPathRooted(path))
         {
-            if (path.Contains(':')) return null;
             var bytes = game(path);
             return bytes != null && bytes.Length <= limit ? bytes : null;
         }
-        if (!Path.IsPathFullyQualified(path) || path.Length < 4 || path[1] != ':' || path.AsSpan(2).Contains(':')) return null;
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         var length = stream.Length;
         if (length > limit) return null;

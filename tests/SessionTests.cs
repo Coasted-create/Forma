@@ -75,6 +75,38 @@ internal static class SessionTests
         check("session: missing mod bone and inactive ear slider reported before applying", report.MissingBones.SequenceEqual(["custom_earring_l"]) &&
             report.MissingSliders.SequenceEqual(["ears"]) && e.Compose(foreignDoc)["custom_earring_l"] == null &&
             foreignDoc.Current.Hand["custom_earring_l"] != null && foreignDoc.Current.Sliders["ears"] == .8f);
+        var activeDoc = e.Document.Snapshot();
+        var wornBefore = e.Library.Worn;
+        var previewBefore = ipc.Sent.Count;
+        check("compatibility: converting a completely unsupported preset creates no empty copy",
+            e.CompatibleCopy(fromMod, new Dictionary<string,string>()) == null);
+        foreignDoc.Masks.Add("custom_earring_l");
+        foreignDoc.Masks.Add("j_kosi");
+        foreignDoc.Current.Locked = true;
+        foreignDoc.Current.Sliders.Add("eyes", .2f);
+        var mixed = new SculptShape { Name = "Mixed", Document = foreignDoc.Snapshot(), Tags = "style" };
+        var migrated = e.CompatibleCopy(mixed, new Dictionary<string,string> { ["custom_earring_l"] = "j_f_eye_l" });
+        var compatible = LayerDocument.Parse(migrated!.Document);
+        check("compatibility: mapped manual transforms, masks, sliders, metadata and layer lock survive",
+            compatible.Current.Hand["j_f_eye_l"] != null && compatible.Masks.SetEquals(["j_f_eye_l","j_kosi"]) &&
+            compatible.Current.Sliders.Count == 1 && compatible.Current.Sliders["eyes"] == .2f && compatible.Current.Locked &&
+            migrated.Tags == mixed.Tags && migrated.Id != mixed.Id && e.Compatibility(migrated).MissingBones.Length == 0);
+        check("compatibility: no collision, no rewrites, no live changes",
+            e.CompatibleCopy(mixed, new Dictionary<string,string> { ["custom_earring_l"] = "j_kosi" }) == null &&
+            mixed.Document == foreignDoc.Snapshot() && e.Document.Snapshot() == activeDoc && e.Library.Worn == wornBefore &&
+            ipc.Sent.Count == previewBefore);
+        var skeleton = new Dictionary<string, LiveBone>
+        {
+            ["a"] = new("a", default, default, Quaternion.Identity) { Parent = "b" },
+            ["b"] = new("b", default, default, Quaternion.Identity) { Parent = "a" },
+            ["j_f_eye_l"] = new("j_f_eye_l", default, default, default) { Parent = "missing" }
+        };
+        var diagnostics = RigHealth.Inspect(skeleton);
+        check("compatibility: skeleton loop, missing parent, invalid transform and lost mirror",
+            diagnostics.Cycles.Length == 1 && diagnostics.Orphans.SequenceEqual(["j_f_eye_l"]) &&
+            diagnostics.Invalid.Length == 1 && diagnostics.MissingMirrors.Contains("j_f_eye_l"));
+        check("compatibility: model hints use known labels and distinguish Rue XB from Rue",
+            BodyMods.InAll(["suffix/Rue XB/option", "BIBO+ skin", "unrecognized"]).SequenceEqual(["RueXB","Bibo+"]));
         int before = ipc.Sent.Count;
         var cp = e.ImportCode(e.ExportTemplate("B"));
         check("session: import is local only", cp != null && cp.Document.Length == 0 && before == ipc.Sent.Count);

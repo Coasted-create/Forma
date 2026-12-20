@@ -75,13 +75,29 @@ public sealed partial class SculptWindow
         if (ImGui.CollapsingHeader(Loc.T("Compatibility and performance"), ImGuiTreeNodeFlags.DefaultOpen))
         {
             Check(Loc.T("Show timings in the footer"), Config.TestLine, v => Config.TestLine = v);
-            var mod = bones.Values.Count(x => SculptBones.Info(x.Name)?.Standard != true);
+            var health = Sculptor.Health;
+            var mod = health.Additional;
+            static string Tags(string[] list) => list.Length > 0 ? string.Join(", ", list) : Loc.T("Unknown");
+            Wrapped(Theme.Text, Loc.F("Body model tags · {0}", Tags(Sculptor.BodyFamilies)));
+            Wrapped(Theme.Muted, Loc.F("Skin material tags · {0}", Tags(Sculptor.SkinFamilies)));
+            if (Config.ShowHints) Wrapped(Theme.Faint, Loc.T("Names on the loaded meshes are clues. Shared skin materials alone cannot identify a body."));
+            void Detail(string title, string[] items)
+            {
+                if (items.Length == 0) return;
+                Wrapped(Theme.Warn, title + " · " + items.Length);
+                Tip(string.Join(", ", items.Take(16)) + (items.Length > 16 ? " …" : ""));
+            }
+            Detail(Loc.T("Missing parents"), health.Orphans);
+            Detail(Loc.T("Skeleton loops"), health.Cycles);
+            Detail(Loc.T("Invalid transforms"), health.Invalid);
+            Detail(Loc.T("Unpaired mirror bones"), health.MissingMirrors);
             ImGui.TextColored(Theme.Muted, Loc.F("{0} bones · {1} additional", bones.Count, mod));
             ImGui.TextColored(Theme.Muted, Loc.F("{0} available sliders", Sculptor.Sliders.Count(x => bones.Keys.Any(x.Has))));
             ImGui.TextColored(Sculptor.ByRestPose ? Theme.Good : Theme.Warn, Sculptor.ByRestPose ? Loc.T("Rest pose matched") : Loc.T("Rest pose mismatch. Using anatomical points."));
             if (_surface.Current is { } result)
             {
                 var picker = result.Picker;
+                if (result.Unfitted > 0) Wrapped(Theme.Warn, Loc.F("{0} meshes without a race fit", result.Unfitted));
                 Wrapped(Theme.Muted, Loc.F("{0} models · {1} unavailable · {2} skipped meshes", result.Models, result.Failed, picker.Skipped));
                 Wrapped(Theme.Muted, Loc.F("{0:N0} vertices · {1:N0} triangles · {2} unmatched bindings", picker.Vertices, picker.Triangles, picker.Unmatched));
                 ImGui.TextColored(Theme.Faint, Loc.F("Load {0:F1} ms · Pick {1:F2} ms", result.LoadMs, _surface.QueryMs));
@@ -119,8 +135,9 @@ public sealed partial class SculptWindow
         else foreach (var (_, name, count, on) in _templates)
             Wrapped(on ? Theme.Good : Theme.Faint, Loc.F("{0} · {1} bones", name, count));
     }
-    private void CameraPanel(Dictionary<string, LiveBone> bones, float s)
+    private void StudioPanel(float s)
     {
+        Wrapped(Theme.Muted, PanelHint(Panel.Studio));
         DrawBodyStudioButton();
         var faceButton = _benchOpen ? Loc.T("Close face studio") : Loc.T("Open face studio");
         if (ImGui.GetItemRectSize().X + ImGui.CalcTextSize(faceButton).X + 42 * s < ImGui.GetContentRegionAvail().X) ImGui.SameLine();
@@ -130,8 +147,12 @@ public sealed partial class SculptWindow
         }
         if (_bench is { Problem.Length: > 0 }) Wrapped(Theme.Warn, _bench.Problem);
         if (_bench is { Ready: true } && Config.TestLine) Wrapped(Theme.Faint, _bench.Info);
-        ReferencePanel(s);
+        Theme.Divider();
         ReviewPanel();
+    }
+
+    private void CameraPanel(Dictionary<string, LiveBone> bones, float s)
+    {
         if (_plugin.OtherPoseTools && !_plugin.AllowVisualsOnce)
         {
             Wrapped(Theme.Warn, Loc.T("Brio or Ktisis detected. Only enable camera and freeze here if those tools are idle."));

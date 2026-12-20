@@ -1,10 +1,20 @@
-# Forma 2.3.2-dev · In-game acceptance checklist
+# Forma 2.9.0-dev · In-game acceptance checklist
 
 **In-game validation is pending.** These are test steps for the development build. See the [test report](PRUEFPROTOKOLL.md) for automated checks.
 
-## Reference images in 2.3.2
+## Release checks for 2.9
 
-1. Open **Camera → Match a reference**. Use **Browse files** to select a local JPG. It should appear immediately on the left. Cancel a second selection and verify the first image remains.
+1. Open a previous draft. At normal and short window sizes, navigate through Guide, Reference, Studio and Designer. Switch all six modes and confirm that selection, history and camera persist.
+2. Load two different front views. Auto-mark each face, correct the pupils and one edge by hand and review the change in span agreement. Try the suggested layer at low strength. Undo and compare with the original. Check a side view or obscured eyes by hand.
+3. Enable textures on the body preview. Check the texture count, a mod with an unsupported material, the head and neck seam, lighting, background and every arm pose. Orbit and change clothing. Close the studio while it is loading.
+4. Save two preferences and switch between them. Check controls with editing enabled. Ask for a small relative adjustment to an authorized layer. Verify A/B behavior, locked features, stale requests and undo. Close the editor and verify the images are gone.
+5. Save a custom bone group, focus it and sculpt near its boundary with symmetry on and off. Test a rig with missing members. Save a compatible copy of a mismatched preset and confirm the original stays unchanged.
+6. Start with Closet absent. Confirm the editor works. Install Closet, use `/forma closet` to enable pairing and try a linked look. Compare pinned views from two try-ons. Revert and confirm the original draft returns. Disable a permission during a request. Unload the other plugin during a preview and confirm recovery.
+7. Only on a disposable collection and with explicit intent, Keep a linked look and undo it. Verify the worn preset, both dye channels, collection and draft. A saved preset revision change should require a new selection.
+
+## Reference images
+
+1. Open **Reference → Match a reference**. Use **Browse files** to select a local JPG. It should appear immediately on the left. Cancel a second selection and verify the first image remains.
 2. Drop a PNG from Explorer onto the left image. Only its marks should clear. Dropping a file on the right must leave that image unchanged.
 3. Capture a crop with **Win+Shift+S**. Try **Paste image**, then **Ctrl+V** with the comparison window focused. Typing in game must never trigger import.
 4. Capture your character from the front. Mark both pupils and nostril edges in each image. Review suggestions and test on a new layer. Repeat in body mode with height and shoulder width.
@@ -50,7 +60,7 @@ Use a Miqo’te wearing a shared top. Inspect neck, face, knees and shoes from f
 
 ## AI Assistant with Codex, Claude Code and Claude Desktop
 
-Test each app separately using the extracted `Forma-2.3.2-dev.zip`. Record the automatic local check and each app's first successful request separately.
+Test each app separately using the extracted `Forma-2.9.0-dev.zip`. Record the automatic local check and each app's first successful request separately.
 
 1. Choose **Start live editing** or **Restore draft**. Open **Settings → AI Assistant setup**. All permissions should start off. Selecting an app alone must leave permissions and app settings unchanged.
 2. Enable only **Assistant · automatic previews this session**. Look for **LIVE + AI**. The local check should be clearly identified and create neither an image nor a layer.

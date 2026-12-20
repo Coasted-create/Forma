@@ -1,7 +1,7 @@
 #requires -Version 7.2
 <#
 .SYNOPSIS
-Build and test the isolated private Forma plugin. Never installs or registers it.
+Build and test an isolated copy of the Forma plugin. Never installs or registers it.
 .EXAMPLE
 ./Build.ps1 -Ui -Package
 .EXAMPLE
@@ -22,7 +22,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $project = $PSScriptRoot
 $target = Join-Path $project 'artifacts'
-$release = 'Forma-2.3.2-dev'
+$release = 'Forma-2.9.0-dev'
 
 function Get-FormaInputPath([string] $Item, [string] $Kind) {
     $location = Get-Item -LiteralPath $Item
@@ -180,7 +180,7 @@ try {
         $names = @('Anfang','Gesperrt')
         foreach ($language in 'de','en') {
             foreach ($width in 460,550,720) {
-                foreach ($view in 'Direct','Points','Precision','Sculpt','Sliders','Custom','Layers','Presets','Variations','History','Camera','Settings') {
+                foreach ($view in 'Direct','Points','Precision','Sculpt','Sliders','Custom','Layers','Presets','Variations','History','Reference','Studio','Camera','Designer','Guide','Settings') {
                     $names += "$language-$width-$view"
                 }
                 foreach ($app in 'Codex','ClaudeCode','ClaudeDesktop') {
@@ -224,7 +224,7 @@ try {
     New-FormaZip $zip $bundle
 
     $sources = @{}
-    foreach ($file in 'Forma.csproj','Forma.json','Build.ps1','README.md','LICENSE','NOTICE','.gitignore','tests/Forma.Tests.csproj','tests/AngleViews.ps1','tests/FormaMcp.Tests.ps1','tools/UiReport.html','tools/FormaChat.ps1','tools/FormaMcp.ps1') {
+    foreach ($file in 'Forma.csproj','Forma.json','Build.ps1','README.md','LICENSE','NOTICE','.gitignore','tests/Forma.Tests.csproj','tests/AngleViews.ps1','tests/FormaMcp.Tests.ps1','tests/ReportSmoke.cjs','tools/UiReport.html','tools/FormaChat.ps1','tools/FormaMcp.ps1') {
         $sources[$file] = Join-Path $project $file
     }
     $selected = @(Get-ChildItem -LiteralPath 'src','Lang','docs' -Recurse -File |
