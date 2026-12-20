@@ -1,0 +1,12 @@
+{
+  "Author": "Forma contributors",
+  "Name": "Forma",
+  "InternalName": "Forma",
+  "AssemblyVersion": "1.0.0.0",
+  "Punchline": "Live character editor with six tools, layers and local presets. Requires Customize+.",
+  "Description": "Open /forma to edit your own character. /forma reset ends the preview and restores the session. Private development build based on Sculpt+ by Coasted-create and contributors. Requires Customize+ 2.2.1.3. See NOTICE and LICENSE.",
+  "ApplicableVersion": "any",
+  "DalamudApiLevel": 15,
+  "Tags": ["customize+", "character", "sculpt", "layers", "presets"],
+  "LoadPriority": 0
+}

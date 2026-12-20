@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>Forma · Fenster im Offline-Test</title>
+<style>
+:root{color-scheme:dark;--bg:#0e131b;--panel:#17222e;--line:#314152;--bright:#f3f8fc;--accent:#65dac8;--muted:#a9bacb}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--bright);font:16px/1.5 "Segoe UI",sans-serif}
+header,main{max-width:1320px;padding:24px clamp(18px,4vw,70px);margin:auto}
+header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);gap:10px;flex-wrap:wrap}
+.brand{font-size:21px;letter-spacing:.27em;font-weight:650;display:flex;align-items:center;gap:12px}
+small,.eyebrow{font-size:13px;font-weight:650;letter-spacing:.06em;color:var(--accent)}
+main{display:grid;grid-template-columns: minmax(270px,335px) minmax(0,1fr);gap:36px;padding-top:36px}
+aside{min-width:0} h1{font-size:30px;font-weight:600;line-height:1.15;letter-spacing:-.03em;margin:8px 0 16px}
+p{color:var(--muted);font-size:15px;margin:10px 0 22px}
+.group{margin:18px 0 10px}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);font-weight:550;margin:0 0 8px}
+.grid{display:grid;grid-template-columns: 1fr 1fr;gap:6px}
+button{color:#dce7f1;background:#192532;min-height:38px;border:1px solid transparent;border-radius:9px;font:inherit;font-size:14px;cursor:pointer;padding:7px 10px;text-align:left}
+button:hover{background:#263647}
+button[aria-pressed=true]{border-color:#48b9ac;background:#1a3e41;color:#aefff1}
+button:focus-visible{outline:2px solid #fff;outline-offset:3px}
+button b{margin-right:8px;color:var(--accent);font-weight:500;font-variant-numeric:tabular-nums}
+.menu{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button:disabled,select:disabled{opacity:.55;cursor:default}
+select{font:inherit;font-size:14px;min-height:36px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 11px;color:var(--bright)}
+article{border:1px solid var(--line);border-radius:18px;overflow:hidden;background:#131d28;align-self:start}
+.top{display:flex;justify-content:space-between;align-items:center;padding:15px 20px;gap:12px;flex-wrap:wrap}
+#name{font-size:18px;font-weight:600}
+figure{margin:0;display:grid;justify-items:center;align-content:start;min-height:450px;background:radial-gradient(ellipse at 40% 15%,#213344,#121b25);padding:16px 10px;border-block:1px solid var(--line)}
+img{display:block;max-width:100%;height:auto;border-radius:16px;box-shadow:0 16px 35px #06101a4d}
+#why{font-size:15px;color:#c6d6e5;margin:0;padding:16px 20px}
+.hint{font-size:13px;line-height:1.45;color:#9daec0;margin:20px 0 0}
+@media(max-width:940px){main{grid-template-columns:1fr;padding-top:18px;gap:20px}h1{font-size:26px}figure{min-height:0}.grid{grid-template-columns:repeat(auto-fit,minmax(126px,1fr))}}
+</style>
+</head>
+<body>
+<header>
+<div class="brand"><svg aria-hidden="true" width="31" height="27" viewBox="0 0 31 27"><path fill="#65dac8" d="M5 2h26l-4 5H2Zm-2 9h19l-4 5H0Zm0 9h10l-4 5H0Z"/></svg>FORMA</div>
+<small>ENTWICKLUNGSBUILD 1.0 &nbsp; / &nbsp; OFFLINE</small>
+</header>
+<main>
+<aside>
+<div class="eyebrow">DARSTELLUNGSPRÜFUNG</div>
+<h1>Ein Blick in den Editor</h1>
+<p>Wähle ein Werkzeug, eine Fenstergröße und die Sprache der Oberfläche. Die Aufnahmen stammen aus den ImGui-Tests mit einer Beispielfigur.</p>
+<nav aria-label="Ansichten">
+<div class="group"><h2>Start</h2><div class="grid" id="start"></div></div>
+<div class="group"><h2>Werkzeugmodus</h2><div class="grid" id="tools"></div></div>
+<div class="group"><h2>Bereiche</h2><div class="grid" id="panels"></div></div>
+</nav>
+<p class="hint">Die Tasten 1 bis 6 wechseln hier die Werkzeugansicht. Die abgebildeten Bedienelemente im Screenshot lassen sich im geladenen Plugin bedienen.</p>
+<p class="hint">Im Test ersetzen Systemschriften die Spielschrift. Die Figur, die echte IPC-Verbindung und die Kamera von FFXIV sind in dieser Aufnahme nicht aktiv. Die Oberfläche zeigt lokale Beispieldaten.</p>
+</aside>
+<article>
+<div class="top">
+<div id="name" aria-live="polite"></div>
+<div class="menu">
+<select id="lang" aria-label="Sprache der Aufnahme"><option value="de">Deutsch</option><option value="en">English</option></select>
+<select id="size" aria-label="Größe des Fensters"><option value="460">460 × 390</option><option value="550">550 × 780</option><option value="720" selected>720 × 850</option></select>
+</div></div>
+<figure><img alt="Aufnahme des Forma-Fensters" id="screen"></figure>
+<p id="why"></p>
+</article>
+</main>
+<script id="images" type="application/json">@@FRAMES@@</script>
+<script>
+'use strict';
+const byId=id=>document.getElementById(id);
+const frames=JSON.parse(byId('images').textContent);
+const views=[
+['Anfang','Startseite','Im Test stellt eine simulierte lokale Figur die Voraussetzungen für den Start bereit.'],
+['Gesperrt','Versionssperre','Ist der Client unbekannt, bleibt der Start gesperrt.'],
+['Direct','Direkt','Greife eine markierte Körperregion. Mit dem Regler für Nachbarn bestimmst du, wie stark Smart Sculpting umliegende Bones einbezieht.'],
+['Points','Punkte','Wähle sichtbare Kontrollpunkte einzeln oder in Gruppen. Die Filter grenzen sie nach Körperregion ein.'],
+['Precision','Präzision','Sperre Achsen, wähle den Koordinatenraum oder gib die lokalen Werte der aktiven Ebene direkt ein.'],
+['Sculpt','Pinsel','Passe Werkzeug, Radius, Härte und Stärke an. Masken schützen ausgewählte Bereiche.'],
+['Sliders','Regler','Die verfügbare Auswahl hängt vom geladenen Skelett ab. Sternmarkierungen und Suche geben schnellen Zugriff auf oft genutzte Regler.'],
+['Custom','Individuell','Kombiniere die Werkzeuge, die du zusammen sehen möchtest. Der Verlauf und die Ebenen bleiben erhalten.'],
+['Layers','Ebenen','Stelle den Einfluss pro Ebene ein. Die schreibgeschützte Basis liegt unter den bearbeitbaren Ebenen.'],
+['Presets','Vorlagen','Die Testbibliothek zeigt eine Beispielform ohne Foto. Im Spiel lassen sich lokale Vorschaubilder, Tags und Versionen ergänzen.'],
+['Variations','Varianten','Probiere Formvarianten, gezielte Seitenkorrekturen oder eine eigene Mischebene aus.'],
+['History','Verlauf','Wähle einen Schritt oder einen früheren Sicherungsstand aus.'],
+['Camera','Kamera','Die Testumgebung stellt keine echte Spielanimation bereit. Die Sperre der Bewegungssteuerung ist hier beabsichtigt.'],
+['Settings','Einstellungen','Passe Bedienung und Farbgebung an. Weiter unten im Fenster stehen die Angaben zur Modellkompatibilität und Laufzeit.']
+];
+let current=2;
+const controls=[];
+views.forEach(([key,label],i)=>{
+ const btn=document.createElement('button');
+ btn.type='button';
+ if(i>=2&&i<8){const num=document.createElement('b');num.textContent=String(i-1);btn.append(num);}
+ btn.append(document.createTextNode(label));
+ btn.onclick=()=>show(i);
+ controls.push(btn);byId(i<2?'start':i<8?'tools':'panels').append(btn);
+});
+function show(i){
+ current=i;
+ const [key,label,why]=views[i], fixed=i<2;
+ const lang=byId('lang'),size=byId('size');
+ lang.disabled=size.disabled=fixed;
+ if(fixed){lang.value='de';size.value='550';}
+ const file=fixed?key:[lang.value,size.value,key].join('-');
+ if(!frames[file])throw new Error('Missing frame '+file);
+ byId('screen').src='data:image/png;base64,'+frames[file];
+ byId('screen').alt='Forma · '+label+' · '+lang.value+' · '+size.value+' px';
+ byId('name').textContent=label;
+ byId('why').textContent=why;
+ controls.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+}
+byId('lang').onchange=byId('size').onchange=()=>show(current);
+document.addEventListener('keydown',e=>{if(/^[1-6]$/.test(e.key)&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&e.target.tagName!=='SELECT'){show(1+Number(e.key));}});
+show(current);
+</script>
+</body>
+</html>

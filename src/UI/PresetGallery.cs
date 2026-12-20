@@ -1,0 +1,235 @@
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+
+namespace Forma;
+
+public sealed partial class SculptWindow
+{
+    private string _galleryFilter = "", _rename = "", _category = "", _tags = "";
+    private Guid? _gallerySelection;
+    private bool _favShapes, _focusSave;
+    private void OpenSave()
+    {
+        Go(Panel.Presets);
+        _focusSave = true;
+    }
+    private void ShowShape(SculptShape shape)
+    {
+        _gallerySelection = shape.Id;
+        _rename = shape.Name;
+        _category = shape.Category;
+        _tags = shape.Tags;
+        _message = "";
+    }
+    private long _captureEdit;
+    private int _captureRevision;
+    private void Capture(SculptShape shape)
+    {
+        if (!Config.CapturePictures) return;
+        _pictureFor = shape;
+        _captureEdit = Sculptor.Revision;
+        _captureRevision = shape.Revision;
+        _pictureIn = 8;
+    }
+    private void Copy(Func<string> get)
+    {
+        try
+        {
+            ImGui.SetClipboardText(get());
+            _message = Loc.T("Copied to the clipboard.");
+        }
+        catch { _message = Loc.T("Clipboard unavailable or shape too large."); }
+    }
+    private void SaveNew()
+    {
+        if (Sculptor.Save(_shapeName) is not { } shape) return;
+        ShowShape(shape);
+        Capture(shape);
+        _shapeName = "";
+        _galleryFilter = "";
+        _favShapes = false;
+    }
+    private void Gallery(float s)
+    {
+        var library = Sculptor.Library;
+        var shapes = library.Shapes;
+        if (_focusSave)
+        {
+            ImGui.SetScrollY(0);
+            ImGui.SetKeyboardFocusHere();
+            _focusSave = false;
+        }
+        ImGui.SetNextItemWidth(MathF.Max(100 * s, ImGui.GetContentRegionAvail().X - 120 * s));
+        var submit = ImGui.InputTextWithHint("##saveName", Loc.T("New shape name"), ref _shapeName, 72, ImGuiInputTextFlags.EnterReturnsTrue);
+        ImGui.SameLine();
+        ImGui.BeginDisabled(Sculptor.ShowOriginal || Sculptor.Compare != null);
+        if ((ImGui.Button(Loc.T("Save new")) || submit) && !_hideDots) SaveNew();
+        ImGui.EndDisabled();
+        if (ImGui.SmallButton(Loc.T("Paste a shape")))
+        {
+            try
+            {
+                if (Sculptor.ImportCode(ImGui.GetClipboardText() ?? "") is { } added)
+                {
+                    ShowShape(added);
+                    _galleryFilter = "";
+                    _favShapes = false;
+                }
+                _message = Sculptor.Note;
+            }
+            catch { _message = Loc.T("Clipboard unavailable or shape too large."); }
+        }
+        Tip(Loc.T("Accepts Forma codes, Sculpt+ codes, Customize+ template text and JSON. Imports are saved locally without applying them."));
+        ImGui.SameLine();
+        if (ImGui.SmallButton(Loc.T("Copy Forma"))) Copy(() => Sculptor.ExportCode(_shapeName));
+        Tip(Loc.T("Copies the current layers and their result."));
+        if (ImGui.SmallButton(Loc.T("Export Customize+ template"))) Copy(() => Sculptor.ExportTemplate(_shapeName));
+        Tip(Loc.T("Copies the current combined result as a Customize+ version 7 template."));
+        if (shapes.Count == 0)
+        {
+            Wrapped(Theme.Muted, Loc.T("Save your first shape here. The gallery belongs to this character."));
+            return;
+        }
+        Theme.Divider();
+        ImGui.SetNextItemWidth(MathF.Max(100 * s, ImGui.GetContentRegionAvail().X - 54 * s));
+        ImGui.InputTextWithHint("##gallerySearch", Loc.T("Name, category or tag"), ref _galleryFilter, 96);
+        ImGui.SameLine();
+        if (Icons.Button(FontAwesomeIcon.Star, "filterFavorites", _favShapes ? Theme.Gold : Theme.Faint)) _favShapes = !_favShapes;
+        Tip(Loc.T("Favorites"));
+        var shown = shapes.Where(x => (!_favShapes || x.Favorite) &&
+            (x.Name + " " + x.Category + " " + x.Tags).Contains(_galleryFilter, StringComparison.OrdinalIgnoreCase)).OrderByDescending(x => x.Favorite)
+            .ThenByDescending(x => x.SavedUtc).ToArray();
+        if (shown.Length == 0) Wrapped(Theme.Muted, Loc.T("No matching presets."));
+        ImGui.BeginChild("##gallery", new Vector2(0, MathF.Min(266, MathF.Max(70, shown.Length * 70)) * s), false);
+        foreach (var shape in shown)
+        {
+            ImGui.PushID(shape.Id.ToString("N"));
+            var p = ImGui.GetCursorScreenPos();
+            var width = ImGui.GetContentRegionAvail().X;
+            var size = new Vector2(width, 60 * s);
+            var active = _gallerySelection == shape.Id;
+            if (ImGui.InvisibleButton("##tile", size)) ShowShape(shape);
+            if (!ImGui.IsItemVisible()) { ImGui.PopID(); continue; }
+            var draw = ImGui.GetWindowDrawList();
+            draw.AddRectFilled(p, p + size, Theme.U32(ImGui.IsItemHovered() ? Theme.Hover : Theme.Card), 8 * s);
+            if (active) draw.AddRect(p, p + size, Theme.U32(Theme.Accent), 8 * s, ImDrawFlags.None, 1.3f * s);
+            var img = p + new Vector2(4 * s);
+            if (_plugin.Pictures.Get(shape) is { } wrap)
+            {
+                draw.AddImageRounded(wrap.Handle, img, img + new Vector2(52 * s), Vector2.Zero, Vector2.One, 0xFFFFFFFF, 6 * s);
+                if (ImGui.IsItemHovered() && ImGui.GetIO().MousePos.X < img.X + 52 * s)
+                {
+                    ImGui.BeginTooltip();
+                    ImGui.Image(wrap.Handle, new Vector2(220 * s));
+                    ImGui.EndTooltip();
+                }
+            }
+            else
+            {
+                draw.AddCircleFilled(img + new Vector2(26 * s), 21 * s, Theme.U32(Theme.Accent, .13f));
+                Icons.Draw(draw, img + new Vector2(18, 18) * s, Theme.U32(Theme.Accent), shape.Document == "" ? FontAwesomeIcon.FileImport : FontAwesomeIcon.LayerGroup);
+            }
+            draw.PushClipRect(p, p + size, true);
+            var title = (shape.Favorite ? "*  " : "") + shape.Name;
+            draw.AddText(p + new Vector2(66, 9) * s, Theme.U32(active ? Theme.Accent : Theme.Text), title);
+            var tag = (shape.Id == library.Compare ? "A/B  ·  " : "") + (shape.Id == library.Worn ? Loc.T("Worn") + "  ·  " : "");
+            draw.AddText(p + new Vector2(66, 32) * s, Theme.U32(Theme.Muted), tag + "v" + shape.Revision + "  ·  " + shape.SavedUtc.ToLocalTime().ToString("d") + "  " + shape.Category);
+            draw.PopClipRect();
+            ImGui.PopID();
+        }
+        ImGui.EndChild();
+        var selected = shapes.FirstOrDefault(x => x.Id == _gallerySelection);
+        if (selected == null) return;
+        Icons.Section(Short(selected.Name, 38));
+        var isWorn = library.Worn == selected.Id;
+        if (Icons.Button(FontAwesomeIcon.Star, "favShape", selected.Favorite ? Theme.Gold : Theme.Faint))
+        {
+            selected.Favorite = !selected.Favorite;
+            if (!Sculptor.TryStore(Sculptor.Store.Save)) selected.Favorite = !selected.Favorite;
+        }
+        ImGui.SameLine();
+        if (ImGui.Button(Loc.T("Load") + "##shape")) { _message = ""; Sculptor.Load(selected); }
+        Tip(Loc.T("Replace the editor layers. Undo brings them back."));
+        ImGui.SameLine();
+        if (ImGui.Button(Loc.T("Combine") + "##shape")) { _message = ""; Sculptor.Load(selected, true); }
+        Tip(Loc.T("Add its layers to the current document."));
+        ImGui.SameLine();
+        if (ImGui.Button((library.Compare == selected.Id ? "A/B ×" : "A/B") + "##choose"))
+        {
+            var old = library.Compare;
+            library.Compare = old == selected.Id ? null : selected.Id;
+            if (!Sculptor.TryStore(Sculptor.Store.Save)) library.Compare = old;
+        }
+        Tip(Loc.T("Choose this preset for the A/B button in the toolbar."));
+        var compatibility = Sculptor.Compatibility(selected);
+        if (compatibility.MissingBones.Length > 0)
+        {
+            Wrapped(Theme.Warn, Loc.F("{0} bones unavailable. They stay in the preset and are skipped in preview.", compatibility.MissingBones.Length));
+            Tip(string.Join(", ", compatibility.MissingBones.Take(20)) + (compatibility.MissingBones.Length > 20 ? " …" : ""));
+        }
+        if (compatibility.MissingSliders.Length > 0)
+            Wrapped(Theme.Warn, Loc.T("Sliders without matching bones") + " · " + string.Join(", ", compatibility.MissingSliders.Select(SliderLabel)));
+        if (ImGui.SmallButton(Loc.T("Save as next version")) && !_hideDots && Sculptor.Save(selected.Name, selected) is { } next)
+        {
+            _message = "";
+            Capture(next);
+        }
+        if (ImGui.SmallButton(Loc.T("Copy preset"))) Copy(() => Sculptor.ExportCode(selected));
+        ImGui.SameLine();
+        if (ImGui.SmallButton(Loc.T("Copy preset for Customize+"))) Copy(() => ShapeCodec.Template(selected.Name, ShapeCodec.ParseObject(selected.Output)));
+        if (ImGui.TreeNode(Loc.T("Details and versions")))
+        {
+            ImGui.SetNextItemWidth(200 * s);
+            ImGui.InputText(Loc.T("Name") + "##shape", ref _rename, 72);
+            ImGui.SetNextItemWidth(200 * s);
+            ImGui.InputText(Loc.T("Category") + "##shape", ref _category, 54);
+            ImGui.SetNextItemWidth(200 * s);
+            ImGui.InputText(Loc.T("Tags") + "##shape", ref _tags, 128);
+            if (ImGui.Button(Loc.T("Apply") + "##meta"))
+            {
+                var name = ShapeCodec.CleanName(_rename);
+                if (shapes.Any(x => x != selected && x.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) _message = Loc.T("That name is already in use.");
+                else
+                {
+                    var before = (selected.Name, selected.Category, selected.Tags);
+                    (selected.Name, selected.Category, selected.Tags) = (name, _category.Trim(), _tags.Trim());
+                    if (!Sculptor.TryStore(Sculptor.Store.Save)) (selected.Name, selected.Category, selected.Tags) = before;
+                    else ShowShape(selected);
+                }
+            }
+            foreach (var version in selected.Versions)
+            {
+                if (ImGui.Selectable($"v{version.Revision}  ·  {version.Utc.ToLocalTime():g}   " + Loc.T("Load") + "##version" + version.Revision))
+                    Sculptor.Load(new SculptShape { Name = selected.Name, Document = version.Document, Output = version.Output });
+                Tip(Loc.T("Load this version into the editor. The saved version stays unchanged."));
+            }
+            if (ImGui.SmallButton(Loc.T("Delete preset"))) ImGui.OpenPopup("##removePreset");
+            if (ImGui.BeginPopup("##removePreset"))
+            {
+                Wrapped(Theme.Warn, Loc.F("Delete {0} and its versions?", selected.Name));
+                if (ImGui.Button(Loc.T("Delete") + "##confirmShape"))
+                {
+                    Sculptor.Delete(selected);
+                    _gallerySelection = null;
+                    ImGui.CloseCurrentPopup();
+                }
+                ImGui.EndPopup();
+            }
+            ImGui.TreePop();
+        }
+        if (ImGui.TreeNode(Loc.T("Wear outside the editor")))
+        {
+            Wrapped(Theme.Warn, Loc.T("When enabled, Forma reapplies this preset on login for this character. It uses a temporary profile. /forma reset switches it off."));
+            if (isWorn)
+            {
+                if (ImGui.Button(Loc.T("Take off"))) Sculptor.TakeShapeOff();
+            }
+            else if (ImGui.Button(Loc.T("Wear on login")))
+            {
+                if (Sculptor.Wear(selected)) _message = Loc.T("This preset will stay on after closing the editor.");
+            }
+            ImGui.TreePop();
+        }
+    }
+}

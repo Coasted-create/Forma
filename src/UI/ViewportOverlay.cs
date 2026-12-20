@@ -1,0 +1,434 @@
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+
+namespace Forma;
+
+public sealed partial class SculptWindow
+{
+    private readonly record struct Target(LiveBone Bone, Vector2 At, GrabKind Kind = GrabKind.Dot, int Axis = 0, SurfaceHit? Hit = null);
+    private Dictionary<string, float> _stroke = [];
+    private Vector2 _stackAt;
+    private SurfaceHit? _dragHit;
+    private readonly List<SurfaceTint> _highlights = new(160);
+    private readonly Dictionary<Vector3, Vector2> _projected = new(200);
+    private Vector3 _origin;
+    private bool _rightMoved, _skipStroke;
+    private bool _requestedContext;
+    private Vector3 World(Vector3 model) => _origin + Vector3.Transform(model * _rootScale, _rootRotation);
+    private List<(LiveBone Bone, Vector2 At)> ProjectPoints(Dictionary<string, LiveBone> bones, float radius)
+    {
+        var centre = Config.HideFarSide ? HeadCentre(bones) : null;
+        var away = centre is { } head ? Camera(head)?.Away : null;
+        var shown = new List<(LiveBone Bone, Vector2 At)>();
+        var gap = radius * radius * 2.85f;
+        foreach (var b in bones.Values.Where(b => Shown(b.Name))
+            .OrderByDescending(b => _selection.Contains(b.Name)).ThenBy(b => b.Name.Length))
+        {
+            var bone = AtSkin(b);
+            if (!_viewport.WorldToScreen(bone.World, out var at)) continue;
+            if (!_selection.Contains(bone.Name) && centre is { } mid && away is { } dir && IsFace(bone.Name))
+            {
+                var outwards = bone.World - mid;
+                if (outwards.LengthSquared() > 1e-8f && Vector3.Dot(Vector3.Normalize(outwards), dir) > .35f) continue;
+            }
+            if (Modes.Has(Tools.Points) && shown.Any(o => Vector2.DistanceSquared(at, o.At) < gap))
+            {
+                var placed = false;
+                for (var ring = 1; ring <= 3 && !placed; ring++)
+                    foreach (var step in Beside)
+                    {
+                        var test = at + step * (radius * 1.8f * ring);
+                        if (shown.Any(o => Vector2.DistanceSquared(test, o.At) < gap)) continue;
+                        at = test;
+                        placed = true;
+                        break;
+                    }
+                if (!placed && !_selection.Contains(bone.Name)) continue;
+            }
+            shown.Add((bone, at));
+        }
+        return shown;
+    }
+
+    private Target? SurfaceUnderMouse(Dictionary<string, LiveBone> bones, Vector2 mouse, float s)
+    {
+        var view = ImGui.GetMainViewport();
+        var cursor = mouse - view.Pos;
+        if (cursor.X < 0 || cursor.Y < 0 || cursor.X >= view.Size.X || cursor.Y >= view.Size.Y) return null;
+        _surface.Fallback = false;
+        if (_surface.Current is { Picker.MeshCount: > 0 } && Sculptor.ByRestPose &&
+            _viewport.ModelRay(cursor, _origin, _rootRotation, _rootScale) is { } ray)
+        {
+            var hits = _surface.Pick(ray, Sculptor);
+            var choices = new List<(string Name, SurfaceHit Hit)>();
+            foreach (var hit in hits)
+            {
+                if (!_viewport.WorldToScreen(World(hit.Position), out var projected) || Vector2.Distance(projected, mouse) > 5 * s) continue;
+                foreach (var weight in hit.Weights)
+                    if (weight.Weight >= .03f && weight.Name != "n_root" && bones.ContainsKey(weight.Name) &&
+                        !choices.Any(x => x.Name == weight.Name)) choices.Add((weight.Name, hit));
+            }
+            if (choices.Count > 0)
+            {
+                if (Vector2.Distance(mouse, _stackAt) > 5 * s) _surfacePick = null;
+                var index = _surfacePick == null ? 0 : Math.Max(0, choices.FindIndex(c => c.Name == _surfacePick));
+                if (Held(EditorAction.CycleHit) && ImGui.GetIO().MouseWheel != 0 && choices.Count > 1)
+                {
+                    index = (index + (ImGui.GetIO().MouseWheel > 0 ? -1 : 1) + choices.Count) % choices.Count;
+                    _surfacePick = choices[index].Name;
+                    _stackAt = mouse;
+                }
+                var choice = choices[index];
+                _stack = choices.Select(x => x.Name).ToList();
+                return new(bones[choice.Name], mouse, Hit: choice.Hit);
+            }
+            // Off the model: never invent a hit across a gap in a fully decoded mesh.
+            if (hits.Count == 0 && _surface.Current.Failed == 0 && _surface.Current.Picker.Unmatched == 0) return null;
+        }
+        _surface.Fallback = true;
+        var shown = ProjectPoints(bones, 5 * s);
+        if (PickGlow(shown, mouse, s) is { } point) return new(point.Bone, point.At);
+        return null;
+    }
+    private Target? HandleUnderMouse(Gizmo gizmo, Vector2 mouse, float s)
+    {
+        if (Vector2.Distance(mouse, gizmo.Centre) < 8 * s) return null;
+        var best = float.MaxValue;
+        Target? target = null;
+        for (var a = 0; a < 3; a++)
+        {
+            if ((Prefs.LockedAxes & (1 << a)) != 0) continue;
+            if (gizmo.TipUsable[a])
+            {
+                var d = MathF.Min(Vector2.Distance(mouse, gizmo.Tip[a]) - 5 * s, DistanceToSegment(mouse, gizmo.Centre, gizmo.Tip[a]));
+                if (d < 5 * s && d < best) { best = d; target = new(gizmo.Bone, mouse, GrabKind.Arrow, a); }
+            }
+            var ring = NearestOnRing(gizmo.Ring[a], mouse).Distance;
+            if (ring < 4.5f * s && ring < best - 1f) { best = ring; target = new(gizmo.Bone, mouse, GrabKind.Ring, a); }
+        }
+        return target;
+    }
+    private Dictionary<string, float> Weights(LiveBone primary, SurfaceHit? hit)
+    {
+        if (Modes.Has(Tools.Brush))
+            return BrushEngine.Weights(primary, hit?.Position ?? _skin.GetValueOrDefault(primary.Name, primary.Model), Sculptor.Live, _skin, Prefs, hit?.Weights);
+        return SmartSculptService.Weights(primary, Sculptor.Live, hit?.Weights, Prefs.Spread,
+            Modes.Has(Tools.Smart) && Prefs.Smart, Modes.Has(Tools.Multi) && _selection.Contains(primary.Name) ? _selection : null);
+    }
+    private void ApplyMove(Dictionary<string, float> weights, Vector3 delta)
+    {
+        foreach (var (bone, weight) in SmartSculptService.Unique(weights, Sculptor.Live, Sculptor.Mirrors))
+            if (Sculptor.CanChange(bone.Name))
+                Sculptor.MoveModel(bone, Sculptor.Constrain(bone, delta * weight, Prefs, _rootRotation));
+    }
+    private void ApplyScale(Dictionary<string, float> weights, Vector3 amount)
+    {
+        foreach (var (bone, weight) in SmartSculptService.Unique(weights, Sculptor.Live, Sculptor.Mirrors))
+            if (Sculptor.CanChange(bone.Name)) Sculptor.ScaleAxis(bone, amount * weight, Prefs, _rootRotation);
+    }
+    private void ApplyTurn(Dictionary<string, float> weights, Vector3 axis, float angle)
+    {
+        foreach (var (bone, weight) in SmartSculptService.Unique(weights, Sculptor.Live, Sculptor.Mirrors))
+            if (Sculptor.CanChange(bone.Name)) Sculptor.TurnModel(bone, Sculptor.Constrain(bone, axis, Prefs, _rootRotation), angle * weight);
+    }
+
+    private void DrawHandles(Dictionary<string, LiveBone> bones, float s)
+    {
+        ContextMenu(bones);
+        var io = ImGui.GetIO();
+        var mouse = io.MousePos;
+        var draw = ImGui.GetBackgroundDrawList();
+        var root = bones["j_kosi"];
+        _origin = root.World - Vector3.Transform(root.Model * _rootScale, _rootRotation);
+        var radius = 5 * s * Config.DotSize;
+        var points = Modes.Has(Tools.Points) ? ProjectPoints(bones, radius) : [];
+        var gizmo = Modes.Has(Tools.Gizmo) && _selected != null && bones.TryGetValue(_selected, out var selected) &&
+            (_dragging == null || _dragKind != GrabKind.Dot) ? BuildGizmo(AtSkin(selected), s) : null;
+        var over = ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow | ImGuiHoveredFlags.AllowWhenBlockedByActiveItem | ImGuiHoveredFlags.AllowWhenBlockedByPopup);
+        var ours = _grabMin is { } min && mouse.X >= min.X && mouse.Y >= min.Y && mouse.X <= min.X + _grabSize.X && mouse.Y <= min.Y + _grabSize.Y;
+        var free = (!over || ours) && !ImGui.IsWindowHovered(ImGuiHoveredFlags.RootAndChildWindows) && !ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopup)
+            && !ImGui.IsAnyItemActive() && !io.WantTextInput && !_viewport.Hidden && !_viewport.OverGameUi && !_viewport.TextInput;
+        Target? target = null;
+        if (_dragging != null && bones.TryGetValue(_dragging, out var grabbed))
+        {
+            target = new(AtSkin(grabbed), mouse, _dragKind, _dragAxis, _dragHit);
+            if (Modes.Has(Tools.Brush) && Prefs.Brush != BrushTool.Pull && _dragKind == GrabKind.Dot && !_turning)
+            {
+                var fresh = SurfaceUnderMouse(bones, mouse, s);
+                _stroke = fresh is { } hover ? Weights(hover.Bone, hover.Hit) : [];
+                if (fresh is { } adjusted) target = adjusted;
+            }
+        }
+        else if (free)
+        {
+            if (gizmo != null) target = HandleUnderMouse(gizmo, mouse, s);
+            if (target == null && points.Count > 0)
+            {
+                float best = radius * radius * 5.5f;
+                foreach (var point in points)
+                {
+                    var d = Vector2.DistanceSquared(point.At, mouse);
+                    if (d < best) { target = new(point.Bone, point.At); best = d; }
+                }
+            }
+            if (target == null && Modes.Has(Tools.Surface)) target = SurfaceUnderMouse(bones, mouse, s);
+        }
+        foreach (var (bone, at) in points)
+        {
+            var name = bone.Name;
+            bool hot = target?.Bone.Name == name;
+            var color = Sculptor.Locked.Contains(name) ? Theme.Warn : _selection.Contains(name) ? Theme.Accent :
+                Sculptor.IsEdited(name) ? Theme.Good : new Vector4(.89f, .92f, 1, .85f);
+            draw.AddCircleFilled(at, hot ? radius * 1.65f : radius, Theme.U32(Theme.Bg, .88f));
+            draw.AddCircleFilled(at, hot ? radius * 1.25f : radius * .68f, Theme.U32(color));
+            if (_selection.Contains(name) || Sculptor.Locked.Contains(name))
+                draw.AddCircle(at, radius * 1.55f, Theme.U32(color), 0, 1.4f * s);
+        }
+        if (gizmo != null) DrawGizmo(draw, gizmo, target is { Kind: not GrabKind.Dot } g ? (g.Kind, g.Axis) : null, s);
+        _grabHovered = false;
+        if (target is not { } current)
+        {
+            if (_dragging != null) EndStroke(false);
+            _grabMin = null;
+            return;
+        }
+        var weights = _dragging != null ? _stroke : Weights(current.Bone, current.Hit);
+        if (current.Kind == GrabKind.Dot) PreviewInfluence(current, weights, draw, s);
+        // A small transparent input region prevents camera movement only over a usable handle.
+        var box = new Vector2(MathF.Max(radius * 4, 24 * s));
+        _grabSize = box;
+        var position = _dragging != null || current.Kind != GrabKind.Dot || current.Hit != null ? mouse - box / 2 : current.At - box / 2;
+        _grabMin = position;
+        ImGui.SetNextWindowPos(position);
+        ImGui.SetNextWindowSize(box);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowMinSize, Vector2.One);
+        var open = ImGui.Begin("##FormaGrab", ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoSavedSettings |
+            ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoScrollWithMouse);
+        try
+        {
+            if (!open) return;
+            ImGui.InvisibleButton("##hit", box, ImGuiButtonFlags.MouseButtonLeft | ImGuiButtonFlags.MouseButtonRight);
+            _grabHovered = ImGui.IsItemHovered() || ImGui.IsItemActive();
+            if (_grabHovered) ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+            if (ImGui.IsItemActivated())
+            {
+                _dragKind = current.Kind;
+                _dragAxis = current.Axis;
+                _dragHit = current.Hit;
+                _turning = ImGui.IsMouseDown(ImGuiMouseButton.Right);
+                _rightTravel = 0;
+                _rightMoved = false;
+                _skipStroke = false;
+                var multi = Modes.Has(Tools.Multi) && (Prefs.MultiSelect || Held(EditorAction.AddSelection));
+                if (_dragKind == GrabKind.Dot)
+                {
+                    if (multi && !_turning) Select(current.Bone.Name, true);
+                    else if (!_selection.Contains(current.Bone.Name)) Select(current.Bone.Name, false);
+                    else _selected = current.Bone.Name;
+                }
+                _dragging = current.Bone.Name;
+                _stroke = Weights(current.Bone, current.Hit);
+                _grabOffset = (current.Hit?.Position ?? current.Bone.Model) - current.Bone.Model;
+                if (_plugin.VisualToolsAllowed && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
+                {
+                    FocusOn(GroupOf(current.Bone.Name), bones, true);
+                    _skipStroke = true;
+                }
+                if (!_turning && !_skipStroke && Sculptor.Editable) Sculptor.BeginGesture(Modes.Mode.ToString());
+            }
+            if (_dragging != null)
+            {
+                var held = ImGui.IsMouseDown(_turning ? ImGuiMouseButton.Right : ImGuiMouseButton.Left);
+                if (held && ImGui.IsItemActive())
+                {
+                    if (!_skipStroke && Sculptor.Editable) Stroke(current, gizmo,
+                        ImGui.IsItemActivated() ? Vector2.Zero : io.MouseDelta, mouse, io.DeltaTime);
+                }
+                else
+                {
+                    if (_turning && !_rightMoved)
+                    {
+                        _context = _dragging;
+                        _requestedContext = true;
+                    }
+                    EndStroke(false);
+                }
+            }
+            if (ImGui.IsItemHovered() && _dragging == null)
+            {
+                if (io.MouseWheel != 0 && !Held(EditorAction.CycleHit) && Sculptor.Editable)
+                {
+                    if ((DateTime.UtcNow - _lastWheelCheckpoint).TotalSeconds > .55) Sculptor.Checkpoint("Scale");
+                    _lastWheelCheckpoint = DateTime.UtcNow;
+                    if (!_selection.Contains(current.Bone.Name)) Select(current.Bone.Name, false);
+                    var amount = io.MouseWheel * .03f * Prefs.Sensitivity;
+                    ApplyScale(weights, current.Kind == GrabKind.Arrow ? Axes[current.Axis] * amount : new Vector3(amount));
+                }
+                if (Config.ShowHints)
+                {
+                    var label = Modes.Has(Tools.Expert) ? Label(current.Bone.Name) + " · " + current.Bone.Name : RegionTitle(current.Bone.Name);
+                    var detail = current.Kind switch
+                    {
+                        GrabKind.Arrow => Loc.T("Drag along the axis. Scroll to resize."),
+                        GrabKind.Ring => Loc.T("Drag to rotate around the axis."),
+                        _ when _stack.Count > 1 && current.Hit != null => Loc.F("{0} + wheel · cycle overlapping areas", Config.Bindings[EditorAction.CycleHit]),
+                        _ => _plugin.VisualToolsAllowed ? Loc.T("Right-click for options · double-click to focus") : Loc.T("Right-click for options")
+                    };
+                    ImGui.SetTooltip(label + "\n" + detail);
+                }
+            }
+        }
+        finally { ImGui.End(); ImGui.PopStyleVar(2); }
+    }
+
+    private void PreviewInfluence(Target current, Dictionary<string, float> weights, ImDrawListPtr draw, float s)
+    {
+        var locked = Sculptor.Locked.Contains(current.Bone.Name);
+        var color = locked ? Theme.Warn : Theme.Accent;
+        var ppm = PixelsPerMetre(current.Bone.World) * .7071f;
+        if (!float.IsFinite(ppm)) return;
+        var radius = Modes.Has(Tools.Brush) ? Math.Clamp(ppm * Prefs.Radius, 4 * s, 1200 * s) : Math.Clamp(ppm * .012f, 11 * s, 55 * s);
+        if (Modes.Has(Tools.Surface))
+        {
+            Halo(draw, current.At, radius, color, .34f);
+            if (current.Hit is { } hit && _surface.Current is { } surface)
+            {
+                var brushing = Modes.Has(Tools.Brush);
+                var reach = brushing ? Prefs.Radius : IsFace(current.Bone.Name) ? .021f : .072f;
+                surface.Picker.Highlight(hit, Sculptor.Rest, Sculptor.Live, weights, reach, brushing ? Prefs.Hardness : .2f, _highlights);
+                _projected.Clear();
+                foreach (var face in _highlights)
+                {
+                    if (Screen(face.A, out var a) && Screen(face.B, out var b) && Screen(face.C, out var c))
+                        draw.AddTriangleFilled(a, b, c, Theme.U32(color, .24f * face.Intensity));
+                }
+                bool Screen(Vector3 vertex, out Vector2 point)
+                {
+                    if (_projected.TryGetValue(vertex, out point)) return true;
+                    if (!_viewport.WorldToScreen(World(vertex), out point)) return false;
+                    _projected.Add(vertex, point);
+                    return true;
+                }
+            }
+        }
+        if (Modes.Has(Tools.Brush))
+        {
+            draw.AddCircle(current.At, radius, Theme.U32(color, .95f), 64, 1.4f * s);
+            draw.AddCircle(current.At, MathF.Max(1f, radius * Prefs.Hardness), Theme.U32(color, .45f), 48, s);
+        }
+        foreach (var (name, weight) in weights)
+        {
+            if (name == current.Bone.Name) continue;
+            if (Sculptor.Live.TryGetValue(name, out var bone) && _viewport.WorldToScreen(AtSkin(bone).World, out var at))
+                Halo(draw, at, 11 * s, Sculptor.Locked.Contains(name) ? Theme.Warn : Theme.Accent, weight * .32f);
+        }
+    }
+
+    private void Stroke(Target target, Gizmo? gizmo, Vector2 pixels, Vector2 mouse, float dt)
+    {
+        var delta = pixels * Prefs.Sensitivity * (Held(EditorAction.Fine) ? .1f : 1f);
+        var bone = target.Bone;
+        if (_turning)
+        {
+            _rightTravel += pixels.Length();
+            if (_rightTravel < 4) return;
+            if (!_rightMoved) Sculptor.BeginGesture("Rotate");
+            _rightMoved = true;
+            if (Camera(bone.World) is { } cam) ApplyTurn(_stroke, ToModel(cam.Away), delta.X * .01f);
+            return;
+        }
+        if (_dragKind == GrabKind.Arrow && gizmo != null)
+        {
+            var axis = gizmo.Tip[_dragAxis] - gizmo.Centre;
+            if (axis.LengthSquared() < 1) return;
+            var amount = Vector2.Dot(delta, axis) / axis.LengthSquared();
+            if (Prefs.Operation == Operation.Scale) ApplyScale(_stroke, Axes[_dragAxis] * amount * .35f);
+            else ApplyMove(_stroke, ToModel(gizmo.World[_dragAxis] * gizmo.Length * amount));
+            return;
+        }
+        if (_dragKind == GrabKind.Ring && gizmo != null)
+        {
+            var ring = gizmo.Ring[_dragAxis];
+            int i = NearestOnRing(ring, mouse).Index;
+            var tangent = ring[i + 1] - ring[i];
+            if (tangent.LengthSquared() < 1e-4f) return;
+            var angle = Vector2.Dot(delta, Vector2.Normalize(tangent)) / MathF.Max(Vector2.Distance(mouse, gizmo.Centre), 12 * Theme.S);
+            ApplyTurn(_stroke, Sculptor.Axis(bone, _dragAxis, Prefs.Space, _rootRotation), angle);
+            return;
+        }
+        if (Camera(bone.World) is not { } view) return;
+        var motion = Held(EditorAction.Depth) ? ToModel(view.Away) * (-delta.Y * .0004f) : ToModel(view.Pixels(delta));
+        if (Modes.Has(Tools.Brush))
+        {
+            BrushEngine.Stroke(Sculptor, Prefs, _stroke, motion, dt);
+            return;
+        }
+        if (pixels == Vector2.Zero) return;
+        switch (Prefs.Operation)
+        {
+            case Operation.Scale:
+                ApplyScale(_stroke, new Vector3((delta.X - delta.Y) * .005f));
+                break;
+            case Operation.Rotate:
+                ApplyTurn(_stroke, ToModel(view.Away), (delta.X - delta.Y) * .009f);
+                break;
+            default:
+                // A lateral pull on a central torso joint widens the silhouette instead of pulling the spine sideways.
+                if (Modes.Has(Tools.Smart) && Prefs.Smart && bone.Name is "j_kosi" or "j_sebo_a" or "j_sebo_b" or "j_sebo_c")
+                {
+                    var horizontal = Sculptor.Axis(bone, 0, AxisSpace.Body, _rootRotation);
+                    var dx = Vector3.Dot(motion, horizontal);
+                    var side = Vector3.Dot(_grabOffset, horizontal);
+                    if (Math.Abs(side) > .012f)
+                    {
+                        ApplyScale(_stroke, new Vector3(MathF.Sign(side) * dx * 4, 0, 0));
+                        motion -= dx * horizontal;
+                    }
+                }
+                ApplyMove(_stroke, motion);
+                break;
+        }
+    }
+    private Vector3 _grabOffset;
+
+    private void EndStroke(bool cancel)
+    {
+        if (cancel) Sculptor.CancelGesture(); else Sculptor.EndGesture();
+        _dragging = null;
+        _turning = false;
+        _stroke.Clear();
+        _dragHit = null;
+        _grabMin = null;
+    }
+
+    private void ContextMenu(Dictionary<string, LiveBone> bones)
+    {
+        if (_requestedContext) { ImGui.OpenPopup("##regionOptions"); _requestedContext = false; }
+        if (!ImGui.BeginPopup("##regionOptions")) return;
+        try
+        {
+            if (_context == null || !bones.ContainsKey(_context)) return;
+            var name = _context;
+            ImGui.TextColored(Theme.Accent, RegionTitle(name));
+            if (_plugin.VisualToolsAllowed && ImGui.MenuItem(Loc.T("Focus area"))) FocusOn(GroupOf(name), bones, true);
+            if (ImGui.MenuItem(Sculptor.Locked.Contains(name) ? Loc.T("Unmask") : Loc.T("Mask")))
+            {
+                Sculptor.Checkpoint("Mask");
+                Sculptor.SetLocked(name, !Sculptor.Locked.Contains(name));
+            }
+            if (ImGui.MenuItem(Loc.T("Reset part")))
+            {
+                Sculptor.Checkpoint("Reset part");
+                Sculptor.ResetBone(name);
+            }
+            if (Modes.Has(Tools.Points) && ImGui.MenuItem(Loc.T("Hide point")))
+            {
+                SetDotHidden(name, true);
+            }
+            if (ImGui.MenuItem(Loc.T("Precision"))) { Select(name, false); Switch(EditorMode.Precision); }
+        }
+        finally { ImGui.EndPopup(); }
+    }
+}
