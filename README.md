@@ -1,4 +1,4 @@
-# Forma 2.3.2 · Entwicklungsbuild
+# Forma 2.3.2 · Development build
 
 ## Install via Dalamud
 
@@ -12,9 +12,9 @@ Open `/xlplugins`, search for **Forma**, install it and run `/forma`. For automa
 
 This development build targets Dalamud API 15, game version `2026.11.25.0000.0000` and Customize+ 2.2.1.3. End a preview with `/forma stop`. See [release publishing](scripts/README.md) for feed maintenance.
 
-**Forma ist ein eigenständiger Live-Editor für die eigene FFXIV-Figur.** Die Form entsteht in bearbeitbaren Ebenen. Customize+ übernimmt die Darstellung im Spiel. Du kannst dieselbe Form mit der Maus, mit Kontrollpunkten und mit Reglern bearbeiten.
+**Forma is a standalone live editor for your own FFXIV character.** Shape your character in editable layers using the mouse, control points or sliders. Customize+ displays the result in game.
 
-Die Abnahme in FFXIV steht aus. Lies vor dem ersten Start die [kurze Ingame-Prüfung](docs/IN_GAME_TEST.md).
+In-game validation is pending. Read the [quick in-game checklist](docs/IN_GAME_TEST.md) before you start.
 
 ## Reference images in 2.3.2
 
@@ -63,125 +63,119 @@ Under **Presets**, select a saved shape, choose **Create C+ template**, enter a 
 
 Direct creation uses the internal template manager of the verified Customize+ 2.2.1.3 build. Close the Customize+ template editor first. If unavailable, choose **Copy preset for Customize+** and use the clipboard import button under Customize+ → Templates.
 
-## KI-Assistent einrichten
+## Your first assistant edit
 
-Öffne `/forma`, wähle **Live-Bearbeitung starten** oder **Entwurf wiederherstellen** und gehe zu **Einstellungen → KI-Assistent einrichten**. Wähle auf derselben Seite deine App und die gewünschten Freigaben. Für Änderungen brauchst du **Assistent · automatische Vorschau für diese Sitzung**. Forma prüft die lokale Verbindung automatisch.
+After checking `forma_status`, try “Make my nose a little narrower and leave my mouth unchanged.” New proposals get their own layers. The assistant can refine layers you authorize. **Undo** reverses the last step. Each person should generate their own workspace. See [setup and troubleshooting](docs/CHAT.md).
 
-Klicke auf **Codex öffnen** oder **Claude Code öffnen**. Bei **In Claude Desktop einrichten** ergänzt Forma die Konfiguration nach einer Sicherung. Starte Claude Desktop danach vollständig neu. Prüfe die Projekt- und Serverfreigaben selbst. Sende die Anfrage für `forma_status` und probiere dann „Mach die Nase etwas schmaler und lass den Mund unverändert“. Neue Vorschläge erhalten eigene Ebenen. Der Assistent kann freigegebene Ebenen nachbearbeiten. **Rückgängig** entfernt den letzten Schritt. **Trennen** beendet alle Freigaben und lässt den Editor offen. [Einrichtung und Fehlerhilfe](docs/CHAT.md)
+## Share views in chat
 
-**Zum Weitergeben** eignet sich das unveränderte Paket `Forma-2.3.2-dev.zip`. Jeder erstellt auf dem eigenen Rechner einen eigenen Arbeitsordner. Behalte deinen Arbeitsordner, deine Entwürfe und deine Profile für dich.
+Enable **Settings → Share face on request** and optionally allow full-body views. Hover over the option to check the frame. You can now request a view in chat without attaching a picture. Access expires at the end of the session. The crop may include other characters and game UI.
 
-## Ansichten im Chat
+You frame `Current` yourself, including when using [Cammy](https://github.com/UnknownX7/Cammy) freecam. Start or stop it under **Camera**. Stop it before requesting automatic angles. See [camera controls and permissions](docs/CHAT.md).
 
-Aktiviere **Einstellungen → Gesicht auf Anfrage zeigen**. Optional gibt **Auch die ganze Figur zeigen** die Ganzkörperansicht frei. Zeige auf die Option, um den Rahmen zu prüfen. Du kannst im Chat um eine Ansicht bitten, ohne ein Bild anzuhängen. Alle Freigaben gelten nur für die laufende Sitzung. Der Spielausschnitt kann auch andere Figuren und die Spieloberfläche zeigen.
+Enable **Allow automatic camera angles** to request any of eight fixed full-body views, such as a back view. If needed, Forma temporarily adjusts the field of view, pitch and camera distance. It captures only a valid frame containing the whole character and then restores the camera. Drag to cancel. Your zoom input takes priority.
 
-Für die aktuelle Ansicht (`Current`) wählst du den Bildausschnitt immer selbst. Das gilt auch für die Freikamera von [Cammy](https://github.com/UnknownX7/Cammy), die du unter **Kamera** starten und beenden kannst. Beende sie vor einer automatischen Kamerafahrt. [Details und Zugriffsrechte](docs/CHAT.md).
+## Tips for the 2.3 tools
 
-Für eine der acht festen Ganzkörperansichten aktiviere zusätzlich **Automatische Kamerawinkel erlauben**. Bitte im Chat etwa um eine Rückansicht. Ist die Figur zu klein oder zu nah, passt Forma vorübergehend Sichtfeld und Neigung an und erhöht bei Bedarf den Kameraabstand. Nur wenn die ganze Figur ins Bild passt und der Ausschnitt gültig ist, entsteht eine Aufnahme. Danach stellt Forma die Kamera zurück. Ziehen mit der Maus bricht die Kamerafahrt ab. Dein eigener Zoom hat Vorrang.
+- For expression measurements, use an active animation with surface landmarks. Hair and seams may intersect intentionally.
+- Body Studio offers three arm poses. In reference matching, mark pupil centers or crown to sole first, then follow the displayed order for the remaining measurements.
+- Isolating a surface keeps symmetry active. **Feature** can limit the brush to a single eyelid. **Connected** includes adjacent joints.
+- Partial presets contain only the saved values for the chosen feature. This also applies when creating a Customize+ template.
 
-## Neuerungen in 2.3
+## Edit the face directly
 
-- **Einstellungen → Stil und geschützte Partien** kombiniert Stilvorgaben und Masken. Unter **Ebenen** kannst du eine ältere Assistentenebene zur Nachbearbeitung freigeben. Bitte im Chat um zwei bis vier Varianten und wähle anschließend eine davon aus.
-- **Kamera → Figur prüfen** zeigt asymmetrische Änderungen und mehrfach bearbeitete Stellen. Suche Überschneidungen und merke dir die Breiten für einen zweiten Durchlauf mit derselben Pose. Nähte und Haare können sich absichtlich überschneiden. Für die Mimikmessung brauchst du Oberflächenpunkte und eine laufende Animation.
-- **Kamera → Ganzkörperstudio öffnen** zeigt ein drehbares Tonmodell mit Licht, neutralem Hintergrund und drei Armhaltungen. Ziehen dreht, die mittlere Maustaste verschiebt, das Mausrad zoomt.
-- **Kamera → Referenz angleichen** verwendet ein lokales Foto und eine aktuelle Frontalansicht. Markiere in beiden Bildern zuerst die Pupillenmitten oder die Strecke vom Scheitel zur Sohle. Markiere dann die gewünschten Strecken in der angezeigten Reihenfolge. Prüfe die Vorschläge und übernimm sie mit einstellbarer Stärke auf eine eigene Ebene.
-- **Direkt** und **Pinsel** bieten nach der Auswahl **Fläche isolieren**. Spiegelung bleibt aktiv. Beim Pinseln begrenzt **Partie** die Wirkung etwa auf ein einzelnes Lid. **Verbunden** berücksichtigt angrenzende Gelenke.
-- **Vorlagen** bietet einen Speicherumfang, ein Bilderraster, einen Vergleich früherer Versionen und das Mischen einzelner Partien. Ein Teilpreset enthält nur gespeicherte Werte der gewählten Partie. Das gilt auch beim Erstellen einer neuen Customize+-Vorlage.
+Choose **Direct → Anatomy → Whole face**. Hover over the nose bridge, cheek, eye, brow, upper lip, lower lip and chin in turn. The cursor label shows the next target. The heading on the left shows your last selection. Try a short drag followed by `Ctrl+Z`.
 
-## Gesicht direkt bearbeiten
+- Click the nose in the face diagram to restrict picking to the nose. **Whole face** restores all facial features. **All areas** enables body selection again.
+- **Neighbors** controls how strongly nearby points move together. Feature detection still works at 0% and with Smart Sculpting off. Turn off **Both sides together** to edit one side.
+- Use `Ctrl` + wheel to cycle through overlapping targets. **All areas** includes the entire head. The face filter prevents accidental head selection.
+- **Direct** highlights the outline of each feature. The nose bridge and both nostril wings form one area. Each lip and eyelid has its own outline. Dragging still edits the selected control point with your symmetry and neighbor settings. In **Sculpt**, the highlight shows the brush radius.
+- **Settings → Appearance → Highlight opacity** ranges from 0 to 100% and defaults to 36%. At 0%, selection, labels and brush outlines remain active.
+- Click a feature and open **Fine adjustment**. Select a control and set a step size from 0.05 to 2 mm. The four arrows move parallel to the screen. **Toward camera** and **Away from camera** change depth. Undo groups repeated steps in the same direction.
 
-Wähle **Direkt → Anatomie → Ganzes Gesicht**. Zeige nacheinander auf Nasenrücken, Wange, Auge, Braue, Oberlippe, Unterlippe und Kinn. Die Beschriftung am Mauszeiger zeigt das nächste Ziel. Die Überschrift links zeigt den zuletzt ausgewählten Bereich. Ein kurzes Ziehen und `Strg+Z` eignen sich zum Ausprobieren.
+## Face Studio and camera
 
-- Klickst du im Gesichtsschema auf die Nase, kannst du nur deren Bereiche greifen. **Ganzes Gesicht** gibt alle Gesichtspartien wieder frei. **Alle Bereiche** schaltet die Körperauswahl wieder ein.
-- **Nachbarn** steuert die Stärke der gemeinsamen Bearbeitung. Die Erkennung der Gesichtspartien arbeitet auch bei 0 Prozent und bei ausgeschaltetem Smart Sculpting. Für Änderungen an nur einer Seite schalte **Beide Seiten zusammen** aus.
-- Mit `Strg` und Mausrad wechselst du zwischen überlappenden Zielen. Der gesamte Kopf bleibt bei **Alle Bereiche** verfügbar. Der Gesichtsfilter schützt vor einem versehentlichen Griff am Kopf.
-- In **Direkt** leuchtet die ganze Partie entlang ihrer Form auf. Nasenrücken und beide Nasenflügel bilden eine Fläche. Oberlippe, Unterlippe und jedes Lid haben eigene Konturen. Beim Ziehen bearbeitest du weiter den gewählten Kontrollpunkt mit deinen Einstellungen für Spiegelung und Nachbarn. Im Pinselmodus zeigt die Fläche den Pinselradius.
-- Unter **Einstellungen → Darstellung → Deckkraft der Hervorhebung** lässt sich die Deckkraft von 0 bis 100 Prozent einstellen. Die Voreinstellung ist 36 Prozent. Bei 0 Prozent bleiben Auswahl, Beschriftung und Pinselränder aktiv.
-- Klicke eine Gesichtspartie an und öffne **Feinjustierung**. Wähle die einzelne Kontrolle aus der Liste und stelle die Schrittweite zwischen 0,05 und 2 mm ein. Die vier Pfeile verschieben parallel zum Bildschirm. **Zur Kamera** und **Von der Kamera weg** ändern die Tiefe. Wiederholte Schritte in dieselbe Richtung lassen sich gemeinsam rückgängig machen.
+**Camera → Open face studio** displays a rotatable clay model of your head. Under **Light**, choose soft, side or overhead lighting. Adjust direction, elevation, fill and background separately. Lighting affects only the studio. Dragging the skin edits the live character preview. **Fit** recenters the head at the same angle.
 
-## Gesichtsstudio und Kamera
+**Camera → Frame face** points the game camera at the face. Right-click to preserve the viewing angle. **Save view** and **Recall** store and retrieve a view for this session. **Normal camera** restores the original view and clears the saved one.
 
-Über **Kamera → Gesichtsstudio öffnen** erscheint dein Kopf als drehbares Tonmodell. Mit **Licht** wählst du weiches Licht, Seitenlicht oder Licht von oben. Richtung, Höhe, Aufhelllicht und Hintergrund sind einzeln einstellbar. Die Beleuchtung gilt nur im Studio. Ziehen an der Haut bearbeitet die laufende Vorschau deiner Figur. **Einpassen** zentriert den Kopf bei gleichbleibendem Winkel.
+## Update an existing development installation
 
-Mit **Kamera → Gesicht einpassen** richtest du die Spielkamera auf das Gesicht. Ein Rechtsklick behält den Blickwinkel bei. **Ansicht merken** und **Abrufen** speichern innerhalb der Sitzung eine Perspektive. **Normale Kamera** stellt die Ausgangsansicht wieder her und löscht die gemerkte Perspektive.
+Keep the existing Dalamud path. Stop any preview with `/forma stop`. Back up the previous build outside the watched folder and update the files in the registered directory. With automatic reloading enabled, Dalamud reloads Forma when the DLL changes.
 
-## Vorhandenen Entwicklungspfad behalten
+## Manual installation and first steps
 
-Für ein Update am gleichen Ort bleibt der Dalamud-Eintrag erhalten. Beende eine laufende Vorschau mit `/forma stop`. Sichere den bisherigen Build außerhalb des überwachten Ordners und aktualisiere die Dateien im eingetragenen Verzeichnis. Bei aktivierter automatischer Aktualisierung lädt Dalamud Forma nach einer Änderung der DLL neu.
+1. Extract the entire `Forma-2.3.2-dev.zip` archive. Keep `Forma.dll` and `Forma.json` together.
+2. In Dalamud's experimental settings, register the **exact path to Forma.dll** once under development plugin paths. Enable only one version. Avoid using the source directory as a search path because it also contains test builds.
+3. Log in to the normal game world with Customize+ enabled. Close other previews and the Customize+ template editor. Forma leaves any detected third-party preview untouched.
+4. Open `/forma` and select **Start live editing**. Move the window beside your character. In **Sliders**, try a small hip adjustment and hold `Alt` to compare. Switch to **Direct**, hover over the nose and drag slightly while holding `Ctrl`.
+5. Press `Ctrl+S` to open Presets with the name field focused. Enter a name and press Enter. Finish with `/forma stop`. Next time, restore your draft or load a preset.
 
-## Manuelle Installation und erste Schritte
+**Emergency reset** (`/forma reset`) ends editing, requests removal of Forma's temporary preview and disables automatic wear for the currently available character. Saved Customize+ profiles and Forma presets remain intact. If removal is pending, keep Forma loaded until it confirms success. During an IPC outage the running plugin retains the ID for retries.
 
-1. Für eine Erstinstallation entpacke das ZIP `Forma-2.3.2-dev.zip` vollständig. Die Dateien `Forma.dll` und `Forma.json` müssen im selben Ordner bleiben.
-2. Registriere bei den experimentellen Einstellungen von Dalamud unter den Entwicklungspfaden einmalig den **genauen Pfad zur Forma.dll**. Aktiviere nur eine Forma-Version. Das Quellverzeichnis enthält auch Testausgaben und eignet sich nicht als Suchpfad.
-3. Melde dich mit deiner Figur in der normalen Spielwelt an. Customize+ muss aktiv sein. Schließe vor einer Bearbeitung andere aktive Vorschauen und den Vorlageneditor von Customize+. Eine erkannte fremde Vorschau lässt Forma unangetastet.
-4. Öffne `/forma` und wähle **Live-Bearbeitung starten**. Stelle das Fenster neben deine Figur. Wähle **Regler**, probiere einen kleinen Wert für die Hüfte und halte `Alt` zum Vergleich. Wechsle zu **Direkt**, zeige auf den Nasenbereich und ziehe mit gedrückter `Strg`-Taste ein kleines Stück.
-5. Mit `Strg+S` öffnest du die Vorlagen und springst zum Namensfeld. Gib einen Namen ein und drücke die Eingabetaste. Schließe anschließend mit `/forma stop`. Beim nächsten Öffnen kannst du den Entwurf wiederherstellen oder eine Vorlage laden.
+## Six editing modes
 
-**Notfall-Reset** über `/forma reset` beendet die Bearbeitung, fordert die Entfernung der eigenen temporären Vorschau an und schaltet das automatische Tragen für die aktuelle verfügbare Figur ab. Das gespeicherte Customize+-Profil und die Forma-Vorlagen bleiben erhalten. Bei einem ausstehenden Entfernen lass Forma geladen, bis die Erfolgsmeldung erscheint. Die ID wird bei einem IPC-Ausfall im laufenden Plugin für neue Versuche aufgehoben.
-
-## Sechs gleichwertige Modi
-
-| Taste | Modus | Einstieg |
+| Key | Mode | Getting started |
 |---|---|---|
-| 1 | Direkt | Mit der linken Maustaste eine markierte Fläche greifen. Smart Sculpting bezieht passende Nachbarn ein. |
-| 2 | Punkte | Nach Körperregion filtern. Mit `Strg` weitere Punkte auswählen und gemeinsam verschieben, drehen oder skalieren. |
-| 3 | Präzision | Bone im Baum wählen. Achsen oder Ringe ziehen, Achsen sperren, lokale Werte eingeben oder Transformation kopieren. Für Griffe sind lokale, Körper- und Weltachsen verfügbar. |
-| 4 | Pinsel | Ziehen, aufweiten, verkleinern, glätten, maskieren oder freigeben. Radius, Härte und Stärke bestimmen den Einfluss. |
-| 5 | Regler | Nach Körperbereich suchen, Sterne setzen, Zahlen eingeben oder einzelne Regler zurücksetzen. Von 66 Reglern erscheinen die zum Skelett passenden. |
-| 6 | Individuell | Zum Beispiel Flächen, Rotationsgriffe und Gesichtsregler gemeinsam anzeigen. Der Pinsel nutzt seine eigene Gewichtung. |
+| 1 | Direct | Left-drag a highlighted surface. Smart Sculpting includes related neighbors. |
+| 2 | Points | Filter by region. Hold `Ctrl` to select more points and move, rotate or scale them together. |
+| 3 | Precision | Choose a bone in the tree. Drag axes or rings, lock axes, enter local values or copy a transform. Handles support local, body and world axes. |
+| 4 | Sculpt | Drag, inflate, shrink, smooth, mask or unmask. Radius, hardness and strength control the effect. |
+| 5 | Sliders | Search by region, star favorites, type values or reset individual sliders. Forma shows the compatible subset of 66 sliders. |
+| 6 | Custom | Combine surfaces, rotation handles and face sliders. The brush uses its own weights. |
 
-Beim Wechsel bleiben Figur, Kamera, Auswahl, Ebenen und Bearbeitungsverlauf gemeinsam. Unter **Einstellungen** kannst du Farbe, Sprache, Kürzel, Startmodus, Symmetrie, natürliche Grenzen und Anzeigen ändern. Standardmäßig merkt sich Forma den letzten Modus. Deaktiviere diese Option für einen festen Startmodus. Über die Titelleiste lässt sich das Fenster auf die Werkzeugleiste verkleinern.
+Switching modes preserves the character, camera, selection, layers and history. **Settings** controls color, language, shortcuts, startup mode, symmetry, natural limits and overlays. Forma remembers the last mode by default. Turn that option off to use a fixed startup mode. Use the title bar to collapse the window to the toolbar.
 
-| Eingabe | Wirkung |
+| Input | Action |
 |---|---|
-| Linksklick und Ziehen | Auswählen und mit dem aktuellen Werkzeug formen |
-| Mausrad über dem Ziel | Skalieren |
-| `Strg` und Mausrad | Zwischen übereinanderliegenden Bereichen wechseln |
-| `Umschalt` und Ziehen | Tiefe bei einer freien Verschiebung ändern |
-| `Strg` und Ziehen | In Zehntelschritten arbeiten |
-| Rechtsklick oder Rechtsziehen | Kontextmenü öffnen oder drehen |
-| Doppelklick | Bereich fokussieren, wenn die Kamerasteuerung verfügbar ist |
-| `Esc` | Laufende Geste abbrechen oder Auswahl aufheben |
-| `Strg+Z` und `Strg+Y` | Rückgängig machen und wiederholen |
-| `Alt` und `Alt+B`, jeweils halten | Ausgangszustand oder gewählte Vergleichsvorlage anzeigen |
-| `Strg+M` | Symmetrie umschalten |
-| `Alt+F` und `Alt+H` | Bewegung anhalten oder den gewählten Kontrollpunkt ausblenden |
-| `Alt` und Pfeiltasten | Auswahl in kleinen Schritten verschieben |
-| `Strg+Tab` | Kompaktansicht umschalten |
-| `Strg+Umschalt+Ende` | Notfall-Reset |
+| Left-click and drag | Select and shape with the current tool |
+| Wheel over target | Scale |
+| `Ctrl` + wheel | Cycle overlapping areas |
+| `Shift` + drag | Change depth during free movement |
+| `Ctrl` + drag | Work at one-tenth sensitivity |
+| Right-click or right-drag | Open the context menu or rotate |
+| Double-click | Focus an area when camera control is available |
+| `Esc` | Cancel a gesture or deselect |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
+| Hold `Alt` / `Alt+B` | Show the starting shape / comparison preset |
+| `Ctrl+M` | Toggle symmetry |
+| `Alt+F` / `Alt+H` | Freeze movement / hide the selected control point |
+| `Alt` + arrow keys | Nudge the selection |
+| `Ctrl+Tab` | Toggle compact view |
+| `Ctrl+Shift+End` | Emergency reset |
 
-Kürzel sind nur in einer aktiven Sitzung mit Fokus auf Forma oder einem aktiven Ziel verfügbar. Beim Schreiben im Chat oder in Textfeldern ist die normale Tastaturbedienung ausgesetzt. Die Belegung lässt sich unter **Einstellungen → Tastenkürzel** ändern. Im Zweifel funktioniert der Chatbefehl `/forma reset` unabhängig von der Tastenbelegung.
+Shortcuts require an active session and either Forma focus or an active target. Regular shortcuts pause while typing in chat or text fields. Rebind them under **Settings → Shortcuts**. The chat command `/forma reset` works regardless of key bindings.
 
-## Ebenen, Formen und Vergleich
+## Layers, presets and comparison
 
-- Unter **Ebenen** kannst du die Proportionen auf der ersten Ebene behalten und für das Gesicht eine zweite Ebene erstellen. Über Stärke und Sichtbarkeit vergleichst du den Einfluss. Die Sperre verhindert direkte Bearbeitung. Eine Maske schützt ausgewählte Bones bei weiteren Werkzeugbewegungen.
-- Unter **Vorlagen** speichert **Neu speichern** eine weitere Form. **Als nächste Version speichern** bewahrt bis zu 20 frühere Versionen. Kategorie, Schlagwörter und Favoriten helfen beim Wiederfinden.
-- Für die direkte Übernahme wähle eine gespeicherte Form und **C+-Vorlage erstellen**. Gib einen neuen Namen ein und bestätige. Die Vorlage enthält die gespeicherten Ausgangsproportionen. Ein bestehendes Profil bleibt unverändert. Verwende die Vorlage am besten allein in einem separaten Profil. Schließe vorher den Vorlageneditor von Customize+. Der Direktimport gilt für die geprüfte Version 2.2.1.3. Als Alternative bleibt der Import über die Zwischenablage.
-- **Laden** ersetzt die Editor-Ebenen, **Kombinieren** fügt Ebenen hinzu. Beides lässt sich rückgängig machen. Markiere für `Alt+B` zuerst eine gespeicherte Form über **A/B**.
-- **Varianten** bietet Zufallsauswahl nach Regionen, Generationen, Spiegeln und Mischen. Beim Mischen entsteht eine eigene Ebene.
-- **Verlauf** zeigt Bearbeitungen der Sitzung und lokale Sicherungen. Ein geänderter Entwurf wird etwa alle 1,5 Sekunden gesichert. Nach einem Absturz steht die letzte vollständig geschriebene Fassung zur Auswahl.
-- **Kamera** enthält Ansichten, Zoom, Bewegung und die drehbare Kopfansicht. Die Schaltflächen für Gesichtsausdrücke lösen echte Spiel-Emotes aus. Andere Spieler in der Nähe können diese sehen.
-- Die einzeln aktivierbare Funktion **Beim Anmelden anlegen** trägt eine Forma-Vorlage auch außerhalb der Bearbeitung. Sie ist standardmäßig aus. `/forma stop` lässt diese Wahl bestehen. `/forma reset` hebt sie für die aktuelle Figur auf.
+- In **Layers**, keep proportions on the first layer and create a second for the face. Adjust strength and visibility to compare. Locking prevents direct edits. Masks protect selected bones during subsequent gestures.
+- Under **Presets**, use **Save new** for a separate shape. **Save as next version** retains up to 20 previous versions. Organize presets with categories, tags and favorites.
+- [Create a Customize+ template](#save-a-preset-to-customize) to transfer a saved shape, including its starting proportions.
+- **Load** replaces editor layers. **Combine** adds layers. Both support undo. Select **A/B** on a saved shape before using `Alt+B`.
+- **Variations** supports regional randomization, generations, mirroring and blending. Blending creates a separate layer.
+- **History** shows session edits and local backups. Changed drafts autosave roughly every 1.5 seconds. After a crash you can restore the last complete write.
+- **Camera** includes views, zoom, motion and a rotatable head preview. Expression buttons trigger real in-game emotes that nearby players may see.
+- **Wear on login** applies a preset outside editing. It defaults to off. `/forma stop` preserves this choice. `/forma reset` disables it for the current character.
 
-## Datenaustausch und Speicherort
+## Sharing and storage
 
-**Forma-Code kopieren** überträgt Ebenen, Masken, Regler und das berechnete Ergebnis. **Customize+-Vorlage exportieren** kopiert das zusammengeführte Ergebnis im Vorlagenformat 7. Diese Ausgabe enthält die einbezogenen Werte des Ausgangsprofils. Prüfe vor dem Weitergeben, welche Änderungen enthalten sind. Bilder und die lokale Charakter-ID gehören nicht zum Forma-Code.
+**Copy Forma** transfers layers, masks, sliders and the computed result. **Export Customize+ template** copies the merged result in template format 7, including applicable starting profile values. Review the changes before sharing. Forma codes exclude pictures and the local character ID.
 
-**Form einfügen** liest die Zwischenablage. Unterstützt werden `FORMA2:`, Ergebnisse aus `SCULPT1:` und passende Customize+-Vorlagen der Versionen 4 bis 7. Importieren legt eine eigene Forma-Vorlage an. Wähle sie anschließend aus und lade sie. Nicht abbildbare oder beschädigte Werte werden abgewiesen. Fehlende Bones überspringt die Vorschau. Die Kompatibilität der älteren Vorlagen hängt vom enthaltenen Datenformat ab.
+**Paste a shape** reads `FORMA2:`, results from `SCULPT1:` and compatible Customize+ templates from versions 4–7. Import creates a separate Forma preset. Select and load it afterward. Forma rejects corrupt or unrepresentable values. The preview skips missing bones. Compatibility with older templates depends on the data format inside.
 
-Die normalen Speicherorte unter `%APPDATA%\XIVLauncher\pluginConfigs` sind `Forma.json` für Bedienung und `Forma\characters\<Content-ID in Hex>\` für `library.json`, `recovery.json`, Sicherungen und optionale lokale Vorschaubilder. Beim Speichern ist der Gesichtsausschnitt als JPEG voreingestellt. Unter **Einstellungen → Vorschaubilder lokal speichern** lässt sich das abschalten. Der Ausschnitt kann auch sichtbare Umgebung enthalten. Die Galerie bleibt lokal. Wenn du im Chat eine Ansicht freigibst, kann die App den angeforderten Spielausschnitt an den KI-Dienst übertragen.
+Under `%APPDATA%\XIVLauncher\pluginConfigs`, `Forma.json` stores preferences. `Forma\characters\<hex Content ID>\` holds `library.json`, `recovery.json`, backups and optional preview images. By default, saving captures a JPEG face crop. Disable this under **Settings → Local preset pictures**. The crop may include surroundings. The gallery stays local. If you share a view in chat, the app may send the requested game crop to the AI service.
 
-## Voraussetzungen und Grenzen
+## Requirements and limitations
 
-- Windows x64, Dalamud API 15, .NET 10, Customize+ 2.2.1.3 mit IPC 6.4. Dieser Build wurde auf den Clientstand `2026.11.25.0000.0000` und die zugehörigen lokalen Bibliotheken begrenzt. Nach Updates kann eine neue Prüfung nötig sein.
-- Bei Brio oder Ktisis bleiben Kamera und Animationssteuerung gesperrt, bis du sie bei inaktiven anderen Werkzeugen ausdrücklich für die Sitzung freigibst.
-- Die Bearbeitung verändert das vorhandene Skelett. Fehlen verwertbare Modellgewichte oder eine passende Ruhepose, verwendet Forma anatomische Punkte. Die Fußzeile und **Kompatibilität und Leistung** zeigen den Zustand. Stark abweichende Mods, Kleidung und transparente Flächen können die Auswahl beeinflussen.
-- Der Live-Editor unterstützt nur die eigene Figur außerhalb von GPose. Beide Studios zeigen ein Tonmodell. Die Armposen im Ganzkörperstudio verändern die Figur im Spiel nicht.
-- Customize+ bietet keine atomare Reservierung für Vorschauen. Verwende pro Figur jeweils nur einen aktiv schreibenden Editor. Einzelheiten stehen in der [Architektur](docs/ARCHITEKTUR.md).
-- Beachte vor der Nutzung die [Hinweise des Spielbetreibers zu Drittanbieterwerkzeugen](https://na.finalfantasyxiv.com/lodestone/topics/detail/36c4d699763603fadd2e61482b0c5d56cb2e4547).
+- Windows x64, Dalamud API 15, .NET 10 and Customize+ 2.2.1.3 with IPC 6.4. This build targets client `2026.11.25.0000.0000` and matching local libraries. Updates may require revalidation.
+- With Brio or Ktisis present, camera and animation controls stay locked until you explicitly enable them for the session with other tools inactive.
+- Editing uses the existing skeleton. Without usable mesh weights or a matching rest pose, Forma falls back to anatomical points. Check the footer and **Compatibility and performance**. Unusual mods, clothing and transparent surfaces can affect picking.
+- Live editing supports only your own character outside GPose. Both studios show clay models. Body Studio arm poses leave the in-game character unchanged.
+- Customize+ has no atomic preview reservation. Use only one editor writing to a character at a time. See [architecture](docs/ARCHITEKTUR.md).
+- Read the [game publisher's guidance on third-party tools](https://na.finalfantasyxiv.com/lodestone/topics/detail/36c4d699763603fadd2e61482b0c5d56cb2e4547) before use.
 
-## Entwicklung
+## Development
 
-Im Quellpaket startet `./Build.ps1 -Ui -Package` mit PowerShell 7.2 oder neuer den Release-Build und die lokalen Prüfungen. Mit `-Screens` entsteht zusätzlich unter `artifacts/Forma-Vorschau.html` eine durchblätterbare Sammlung der offline gerenderten Testfenster. Die Referenzen kommen aus `DALAMUD_HOME` oder `%APPDATA%\XIVLauncher\addon\Hooks\dev`. Das [Prüfprotokoll](docs/PRUEFPROTOKOLL.md) beschreibt den zusätzlichen Abgleich mit den installierten Bibliotheken und Modelldateien. Der Build schreibt seine Ergebnisse unter `artifacts` und registriert kein Plugin.
+In the source package, run `./Build.ps1 -Ui -Package` with PowerShell 7.2 or newer for a release build and local checks. Add `-Screens` for a browsable offline test gallery at `artifacts/Forma-Vorschau.html`. References come from `DALAMUD_HOME` or `%APPDATA%\XIVLauncher\addon\Hooks\dev`. The [test report](docs/PRUEFPROTOKOLL.md) covers additional checks against installed libraries and model files. The build writes to `artifacts` without registering a plugin.
 
-Forma basiert auf Sculpt+ von Coasted-create und Mitwirkenden. Für Quellcode, Bone-Tabelle und Änderungen gelten die Hinweise in [LICENSE](LICENSE) und [NOTICE](NOTICE).
+Forma is based on Sculpt+ by Coasted-create and contributors. See [LICENSE](LICENSE) and [NOTICE](NOTICE) for terms covering the source, bone table and modifications.

@@ -1,113 +1,113 @@
-# Forma 2.3.2-dev · Codex, Claude Code und Claude Desktop
+# Forma 2.3.2-dev · Codex, Claude Code and Claude Desktop
 
-## Schnellstart
+## Quick start
 
-Entpacke `Forma-2.3.2-dev.zip` vollständig und richte Forma nach der [Installationsanleitung](../README.md#in-fünf-schritten-zur-ersten-form) ein. Für den Assistenten brauchst du PowerShell 7 und einen eigenen Zugang zur gewählten App auf demselben Rechner und unter demselben Windows-Konto. Melde dich dort an. Forma benötigt keine Zugangsdaten.
+Extract `Forma-2.3.2-dev.zip` and follow the [installation instructions](../README.md#manual-installation-and-first-steps). Install PowerShell 7 and sign in to your chosen app on the same PC under the same Windows account. Forma needs no login credentials.
 
-1. Öffne `/forma` und wähle **Live-Bearbeitung starten** oder **Entwurf wiederherstellen**. Unter **Einstellungen → KI-Assistent einrichten** findest du alle Optionen auf einer Seite.
-2. Wähle die App und erteile nur die gewünschten Freigaben. **Assistent · automatische Vorschau für diese Sitzung** erlaubt Bearbeitungen. **Gesicht auf Anfrage zeigen** erlaubt Bilder. Ganzkörperansichten und automatische Kamerawinkel kannst du zusätzlich freigeben.
-3. Sobald eine Freigabe aktiv ist, prüft Forma den lokalen Zugang automatisch mit einer Statusabfrage. **LIVE + AI** zeigt den offenen Zugang. Für die App wählst du die passende Schaltfläche.
+1. Open `/forma`, choose **Start live editing** or **Restore draft**, then open **Settings → AI Assistant setup**.
+2. Select your app and grant only the permissions you want. **Assistant · automatic previews this session** enables editing. **Share face on request** allows images. Full-body views and automatic angles are optional.
+3. Enabling any permission starts a local status check. **LIVE + AI** indicates open access. Choose the button for your app.
 
-| Schaltfläche | Nächster Schritt |
+| Button | Next step |
 |---|---|
-| **Codex öffnen** | Forma bereitet das Projekt vor und öffnet über [`codex://new?path=…&prompt=…`](https://learn.chatgpt.com/docs/app/commands) einen lokalen Desktop-Chat. Prüfe den vorgegebenen Starttext und sende ihn selbst. Fehlt die Desktop-App, versucht Forma die Codex-Kommandozeile zu öffnen. |
-| **Claude Code öffnen** | Forma startet Claude Code in einem interaktiven Terminal im vorbereiteten Ordner. Gib deine erste Anfrage selbst ein. |
-| **In Claude Desktop einrichten** | Forma trägt den lokalen Server wie unten beschrieben ein. Beende Claude Desktop danach vollständig und öffne die App erneut. |
+| **Open Codex** | Forma prepares the project and opens a local desktop chat via [`codex://new?path=…&prompt=…`](https://learn.chatgpt.com/docs/app/commands). Review and send the starter prompt yourself. If the desktop app is missing, Forma tries the Codex CLI. |
+| **Open Claude Code** | Forma starts an interactive terminal in the prepared folder. Enter your first request yourself. |
+| **Install in Claude Desktop** | Forma registers the local server as described below. Fully quit and reopen Claude Desktop. |
 
-Prüfe die Dateien, bevor du dem Projekt vertraust und den lokalen Forma-Server zulässt. Sende als erste Nachricht „Rufe `forma_status` auf und nenne mir meine Freigaben.“ Forma zeigt die erste Anfrage eines Clients getrennt vom lokalen Test an. Prüfe die Antwort direkt im Chat der gewählten App.
+Review the files before trusting the project and approving the local Forma server. Send “Call `forma_status` and list my permissions.” Forma distinguishes the first client request from its local test. Check the reply in your app.
 
-Lass den Editor offen und beschreibe die Änderung, etwa „Mach die Nase etwas schmaler und die Oberlippe minimal voller. Lass die Unterlippe unverändert.“ Unter **Ebenen** kannst du die Stärke der neuen Ebene mit dem Präfix `Assistant ·` regeln oder sie ausblenden. **Rückgängig** entfernt den letzten Schritt. Speichere eine Form nur dann in der Bibliothek, wenn du sie behalten möchtest.
+Keep the editor open and try “Make my nose slightly narrower and my upper lip a little fuller. Leave the lower lip unchanged.” Under **Layers**, adjust the strength of the new `Assistant ·` layer or hide it. **Undo** reverses the last step. Save the shape to your library only if you want to keep it.
 
-**Trennen** entzieht alle Freigaben und lässt den Editor samt Ebenen offen. Das Ausschalten der letzten Freigabe hat denselben Effekt. Das Beenden der Live-Bearbeitung entfernt die temporäre Vorschau. Die lokale Entwurfssicherung enthält auch die Ebenen aus dem Chat. Bei Gebietswechsel, Charakterwechsel, verlorenem Vorschauzugriff oder Plugin-Neustart endet die Verbindung. In jeder neuen Sitzung sind alle Freigaben zunächst aus.
+**Disconnect** or disabling the last permission revokes access and leaves the editor and layers open. Ending live editing removes the temporary preview. Local draft backups include chat layers. Changing zones or characters, losing preview access or restarting the plugin disconnects the client. Every session starts with permissions off.
 
-## Claude Desktop einrichten
+## Claude Desktop setup
 
-Nur der ausdrückliche Klick auf **In Claude Desktop einrichten** erlaubt Forma, die App-Konfiguration unter `%APPDATA%\Claude\claude_desktop_config.json` zu ändern. Vor einer Änderung an einer vorhandenen Datei legt Forma eine Sicherung an. Es ergänzt `forma` unter `mcpServers` und behält andere Einstellungen bei. Ist bereits ein abweichender Eintrag gleichen Namens vorhanden, lässt Forma ihn unverändert. Vergleiche ihn dann mit der Kopiervorlage unter **Manuell einrichten**. Nach einer Änderung musst du Claude Desktop vollständig beenden und neu starten.
+Only clicking **Install in Claude Desktop** authorizes changes to `%APPDATA%\Claude\claude_desktop_config.json`. Forma backs up an existing file before editing, adds `forma` under `mcpServers` and preserves other settings. If a different entry already uses that name, Forma leaves it intact. Compare it with the example under **Manual setup**. Fully quit and restart Claude Desktop after changes.
 
-Zum Entfernen der Integration lösche ausschließlich den von Forma angelegten Servereintrag und starte Claude Desktop neu. **Trennen** beendet den Zugriff für die Sitzung. Der Servereintrag steht für künftige Sitzungen weiter bereit.
+To uninstall, remove only the server entry Forma created and restart Claude Desktop. **Disconnect** revokes session access while retaining the entry for future use.
 
-## Manuell einrichten
+## Manual setup
 
-Unter **Manuell einrichten** kannst du den Ordnerpfad, eine Beispielkonfiguration oder den Starttext kopieren. Öffne den vorbereiteten Ordner in Codex oder Claude Code als lokales Projekt. Bei einer manuellen Konfiguration in Claude Desktop übernimm nur den Eintrag `forma` unter `mcpServers`.
+Copy the folder path, example configuration or starter prompt under **Manual setup**. Open the prepared folder as a local project in Codex or Claude Code. For Claude Desktop, copy only the `forma` entry under `mcpServers`.
 
-Forma legt für jede App ein eigenes Projekt unter `%LOCALAPPDATA%\Forma\Assistant` an. Dort verbinden `tools/FormaMcp.ps1` und `tools/FormaChat.ps1` die App über das Model Context Protocol (MCP) mit Forma.
+Forma creates a separate project for each app under `%LOCALAPPDATA%\Forma\Assistant`. The scripts `tools/FormaMcp.ps1` and `tools/FormaChat.ps1` connect the app to Forma via the Model Context Protocol (MCP).
 
-| App | Anweisungen | Projektkonfiguration |
+| App | Instructions | Project configuration |
 |---|---|---|
 | [Codex](https://developers.openai.com/codex/mcp/) | `AGENTS.md` | `.codex/config.toml` |
 | [Claude Code](https://code.claude.com/docs/en/mcp) | `CLAUDE.md` | `.mcp.json` |
-| [Claude Desktop](https://modelcontextprotocol.io/docs/develop/connect-local-servers) | `README.md` | `claude-desktop.example.json` als Kopiervorlage |
+| [Claude Desktop](https://modelcontextprotocol.io/docs/develop/connect-local-servers) | `README.md` | Copy from `claude-desktop.example.json` |
 
-Lass den Arbeitsordner an seinem Platz. Nach einem Update oder bei verändertem PowerShell-Pfad bereite ihn erneut vor. Forma verwendet unveränderte Ordner wieder und weicht bei Konflikten auf einen neuen Ordner aus. Aktualisiere dann gegebenenfalls den Eintrag in Claude Desktop.
+Keep the workspace in place. Prepare it again after updates or changes to the PowerShell path. Forma reuses unchanged folders and creates a new one on conflicts. Update the Claude Desktop entry if necessary.
 
-Gib nur das ursprüngliche ZIP weiter. Die Arbeitsordner enthalten rechnerabhängige Pfade. Jeder richtet seinen eigenen Ordner ein.
+Share only the original ZIP. Workspaces contain machine-specific paths. Each person should create their own.
 
-## Wenn die Verbindung fehlt
+## Troubleshooting
 
-- **PowerShell fehlt.** Prüfe, ob `pwsh.exe` aus PowerShell 7 verfügbar ist. Das vorinstallierte Windows PowerShell 5.1 reicht nicht aus.
-- **Lokaler Test scheitert.** Prüfe, ob die Live-Bearbeitung läuft, mindestens eine Freigabe aktiv ist und nur eine Instanz von Forma läuft.
-- **Lokaler Test erfolgreich, Werkzeuge fehlen.** Prüfe die Projektfreigabe und den Status des MCP-Servers in der App. Nutze bei Bedarf **Manuell einrichten** und öffne in Codex oder Claude Code den angegebenen Projektordner. Prüfe bei Claude Desktop den Servereintrag und starte die App vollständig neu. Eine reine Websitzung auf einem anderen Rechner erreicht die lokale Verbindung nicht.
-- **Sitzung oder Stand geändert.** Lass den Status und die sichtbaren Ebenen erneut prüfen. Eine Änderung nach einem Verbindungsabbruch kann bereits angekommen sein.
+- **Missing PowerShell.** Check that PowerShell 7's `pwsh.exe` is available. Windows PowerShell 5.1 is insufficient.
+- **Local check fails.** Start live editing, grant at least one permission and run only one copy of Forma.
+- **Local check passes but tools are missing.** Check project trust and MCP status in the app. Use **Manual setup** to open the specified project in Codex or Claude Code. Check the Claude Desktop entry and restart the app completely. A browser-only session on another PC cannot reach this local connection.
+- **Session or revision changed.** Check status and visible layers again. An edit may have arrived before disconnection.
 
-## Ebenen gezielt nachbearbeiten
+## Refine specific layers
 
-Die Freigabe für Änderungen macht in `forma_controls` auch `style`, `review`, `activeSliders`, `perControlSliderRanges` und `assistantLayers` verfügbar. Nur anhand von `managed` lässt sich erkennen, ob eine Ebene direkt nachbearbeitet werden kann. Ältere oder manuell veränderte Ebenen mit dem Präfix `Assistant ·` oder `Codex ·` kannst du unter **Ebenen** einzeln freigeben. Beim Trennen oder Laden einer Vorlage endet diese Freigabe.
+Editing permission exposes `style`, `review`, `activeSliders`, `perControlSliderRanges` and `assistantLayers` in `forma_controls`. Only `managed` indicates direct edit access. Individually authorize older or manually modified `Assistant ·` or `Codex ·` layers under **Layers**. Disconnecting or loading a preset revokes this access.
 
-Bei `forma_preview` mit `layerId` ersetzen die angegebenen Werte die bisherigen Werte innerhalb dieser Ebene. Nicht genannte Griffe bleiben erhalten. Bei einem einzelnen Bone musst du alle gewünschten Achsen und Transformationen mitgeben. Mit `strength` zwischen 0 und 1 änderst du die Ebenenstärke. Mit `replace=true` ersetzt du den gesamten Inhalt der freigegebenen Ebene. Ausgeblendete und gesperrte Ebenen lassen sich nicht direkt bearbeiten. Geschützte Bereiche bleiben gesperrt. Die Summe entsprechender Gesichtsregler darf sich über 1,5 pro Seite und Richtung nicht weiter erhöhen.
+With `layerId`, `forma_preview` overwrites specified values in that layer and retains unmentioned controls. Include every desired axis and transform for each specified bone. Set `strength` from 0 to 1 to change layer strength. Use `replace=true` to replace the entire authorized layer. Hidden and locked layers cannot be edited directly. Protected areas remain locked. Corresponding facial sliders cannot increase their combined value beyond 1.5 per side and direction.
 
-Für Alternativen ist folgender Inhalt des Feldes `edit` geeignet.
+For alternatives, use this `edit` payload.
 
 ```json
-{"title":"Zwei Nasenformen","variants":[{"title":"Dezent","sliders":{"nosewide":-0.08}},{"title":"Schmaler","sliders":{"nosewide":-0.16}}]}
+{"title":"Two nose shapes","variants":[{"title":"Subtle","sliders":{"nosewide":-0.08}},{"title":"Narrower","sliders":{"nosewide":-0.16}}]}
 ```
 
-Wähle die Variante unter **Ebenen**. Die App kann innerhalb einer vollständig freigegebenen Gruppe auch `title`, `layerId` und `choose=true` senden. Eine Gruppe enthält zwei bis vier Ebenen. Beim Anlegen ist die erste sichtbar.
+Choose a variant under **Layers**. For a fully authorized group the app can also send `title`, `layerId` and `choose=true`. Groups contain two to four layers with the first initially visible.
 
-## Ansichten auf Anfrage
+## Views on request
 
-Zeige auf **Gesicht auf Anfrage zeigen**, um den aktuellen Ausschnitt zu prüfen. **Auch die ganze Figur zeigen** erlaubt zusätzlich eine Aufnahme von Kopf bis Fuß. Der Rahmen berücksichtigt sichtbare Ohr- und Schwanzgelenke, soweit Platz ist. Bei einer Anfrage erscheint kurz **Bild angefragt**.
+Hover over **Share face on request** to inspect the crop. Full-body permission adds head-to-toe captures. Framing includes visible ear and tail joints where space allows. A brief notice appears on request.
 
-### Kamera wählen
+### Camera options
 
-Bei `faceAngles=true` und `camera=forma` stehen für `-View Face` die Winkel `Front`, `FrontLeft`, `Left`, `FrontRight` und `Right` zur Verfügung. Die Ganzkörperfreigabe ist dafür optional. Bei `features=true` kannst du `-Feature Eyes|LeftEye|RightEye|Brows|Nose|Lips|Chin` ergänzen. Ein einzelnes Auge benötigt eine Frontansicht oder einen Winkel auf derselben Seite. Für einen Vergleich wiederholst du Winkel und Partie. Nur `matchedLens=true` bestätigt die Übernahme der Objektiveinstellungen. Licht, Ausdruck und Haltung können sich weiterhin ändern.
+With `faceAngles=true` and `camera=forma`, `-View Face` supports `Front`, `FrontLeft`, `Left`, `FrontRight` and `Right` without full-body permission. With `features=true` add `-Feature Eyes|LeftEye|RightEye|Brows|Nose|Lips|Chin`. A single eye requires a front or same-side view. Repeat the angle and feature for comparisons. Only `matchedLens=true` confirms lens reuse. Lighting, expression and posture can still change.
 
-**Aktuelle Perspektive (`Current`).** Richte die Kamera selbst auf die Figur und lass etwas Platz am Rand. Ändere den Abstand, wenn die Figur zu klein oder angeschnitten ist. Forma bewegt die Kamera bei dieser Wahl nie. Das gilt auch bei freigegebenen automatischen Kamerawinkeln.
+**Current view (`Current`).** Frame your character with a small margin. Adjust distance if cropped or too small. Forma never moves the camera for this option, even with automatic angles enabled.
 
-**Aktuelle Perspektive mit Cammy.** Bei geladenem [Cammy](https://github.com/UnknownX7/Cammy/blob/master/FreeCam.cs) kannst du die Freikamera unter **Kamera** mit einer Schaltfläche ein- und ausschalten. Sie führt den festen Befehl `/cammy freecam` aus. Wähle den Blickwinkel in Cammy. Eine freigegebene Ansicht zeigt dann den Ausschnitt aus dieser Perspektive. Beim Schließen von Forma bleibt Cammy in deinem gewählten Zustand. Der Chat kann Cammy weder umschalten noch frei positionieren.
+**Current view with Cammy.** When [Cammy](https://github.com/UnknownX7/Cammy/blob/master/FreeCam.cs) is loaded, the **Camera** toggle runs the fixed command `/cammy freecam`. Choose your angle in Cammy. Shared views use that perspective. Closing Forma preserves Cammy's state. Chat cannot toggle or freely position Cammy.
 
-**Automatische Perspektive mit Forma.** Beende Cammy Freecam und aktiviere **Automatische Kamerawinkel erlauben** unter der Gesichtsfreigabe. Bei Brio oder Ktisis prüfe vorab im Kamerabereich, ob die Werkzeuge ruhen. Bitte zum Beispiel um eine Ansicht von hinten (`-View Body -Angle Back`). Forma dreht die Kamera. Ist die Figur zu klein oder zu nah, passt Forma vorübergehend Sichtfeld und Neigung an. Reicht das nicht aus, kann Forma die Kamera innerhalb der Spielgrenzen weiter zurücksetzen.
+**Automatic angles with Forma.** Stop Cammy freecam and enable **Allow automatic camera angles** under face sharing. Check that Brio or Ktisis is idle in the camera panel. Try a back view (`-View Body -Angle Back`). Forma rotates the camera, temporarily adjusts field of view and pitch if needed and can increase distance within game limits.
 
-Während der Fahrt können kurz andere Bereiche der Spielwelt sichtbar sein. Nur wenn der endgültige Ausschnitt gültig ist und die gewünschte Partie hineinpasst, nimmt Forma ein Bild auf. Anschließend kehrt die Kamera zur Ausgangseinstellung zurück. Ziehen mit der Maus bricht die Fahrt ab. Wenn du selbst zoomst, bleibt dein Zoom erhalten.
+Other areas of the game world may briefly appear during movement. Forma captures only a valid final frame containing the requested area, then restores the camera. Dragging cancels movement. Your own zoom takes priority.
 
-Forma liefert pro Anfrage höchstens ein JPEG aus der gewählten Perspektive. Das Bild kann neben der Figur auch die Spieloberfläche, Spielernamen, Text und andere Personen im Ausschnitt enthalten. Plugin-Fenster werden nach der Aufnahme gezeichnet. Achte auf den Bildinhalt, bevor du den Zugriff erlaubst. Die automatische Vorschau und die Bildfreigabe lassen sich unabhängig schalten.
+Each request returns at most one JPEG. It may show game UI, player names, text or other people. Plugin windows draw after capture. Check the contents before granting access. Image sharing and automatic previews are independent.
 
-Forma speichert die Aufnahme nicht in der Galerie oder als Datei. Das anfragende Programm erhält die Bilddaten und kann sie zur Verarbeitung in die Unterhaltung übertragen. Bei ausgeschalteter Freigabe werden ausstehende Aufnahmen verworfen. Ein bereits übergebenes Bild wird dadurch nicht aus dem Chat entfernt.
+Forma saves no capture to disk or gallery. The requesting app receives the image and may send it to the conversation for processing. Revoking permission discards pending captures. Images already delivered remain in chat.
 
-## Lokaler Zugriff
+## Local access
 
-Bei aktiver Freigabe können Programme unter demselben Windows-Benutzerkonto über die benannte Pipe `Forma.Codex.v1` die erlaubten Funktionen aufrufen. Sie ist nicht exklusiv für diesen Chat. Sie öffnet keinen TCP-Port und benötigt keinen API-Schlüssel. Eine reine Bildfreigabe erlaubt Status und Ansichten. Eine Bearbeitungsfreigabe erlaubt Status, Kontrollliste, Vorschau und Rücknahme des letzten unveränderten Chat-Schritts.
+While permissions are active, any program under the same Windows account can use the permitted functions through the named pipe `Forma.Codex.v1`. Access extends beyond this chat. No TCP port or API key is required. Image-only access allows status and views. Editing access allows status, controls, previews and undoing the last unchanged chat step.
 
-Die Bearbeitung erfolgt nur in einer offenen Live-Sitzung. Während einer Eingabe, eines laufenden Ziehens oder eines Vergleichs kann eine Anfrage abgewiesen werden oder ablaufen. Eine Änderung am Dokument, eine neue Ebenenauswahl oder ein neu geladenes Skelett machen alte Anfragen ungültig. Eine abgebrochene Verbindung allein beweist nicht, ob die letzte Änderung bereits angenommen wurde. Prüfe bei einem Verbindungsfehler zuerst den Status und die Ebenen.
+Editing requires an open live session. Requests may fail or expire while typing, dragging or comparing. Document changes, layer selection changes and skeleton reloads invalidate stale requests. After connection failure, check status and layers before retrying because the last edit may already have succeeded.
 
-## Werkzeuge in Codex und Claude Code
+## Tools in Codex and Claude Code
 
-| Werkzeug | Funktion |
+| Tool | Purpose |
 |---|---|
-| `forma_status` | Aktuelle Sitzung, Stand des Dokuments, Bereitschaft und Freigaben prüfen. |
-| `forma_controls` | Verfügbare Regler und Bones einschließlich Maskierungen abfragen. |
-| `forma_view` | Einen freigegebenen Bildausschnitt anfordern. Die App erhält das Bild direkt über MCP. |
-| `forma_preview` | Eine Ebene anlegen, eine freigegebene Ebene nachbearbeiten oder Varianten vergleichen. |
-| `forma_undo` | Den letzten unveränderten Chat-Schritt zurücknehmen. |
+| `forma_status` | Check session, document revision, readiness and permissions. |
+| `forma_controls` | List available sliders, bones and masks. |
+| `forma_view` | Receive an authorized image directly via MCP. |
+| `forma_preview` | Create a layer, refine an authorized layer or compare variants. |
+| `forma_undo` | Undo the last unchanged chat step. |
 
-Für Ansichten, Vorschau und Rücknahme braucht die App die aktuelle `session` und `revision`. Nach einer Änderung bestätigt erst der erneute Status mit derselben Sitzung und der zurückgegebenen Revision bei `pending=false`, dass die Vorschau nicht mehr aussteht.
+Views, previews and undo require current `session` and `revision` values. After an edit, confirm completion with a fresh status showing the same session, returned revision and `pending=false`.
 
-## Schnittstelle für den lokalen Client
+## Local client interface
 
-Der mitgelieferte Client `tools/FormaChat.ps1` nutzt PowerShell 7. Alle drei Apps verwenden ihn über den lokalen MCP-Server mit Standardein- und -ausgabe (stdio). Die folgenden Beispiele dienen der manuellen Prüfung und Integration. Bei eingerichtetem Projekt führt die App die Aufrufe selbst aus.
+All three apps use the bundled PowerShell 7 client `tools/FormaChat.ps1` through the local MCP server over standard input and output (stdio). These examples are for manual checks and integration. Configured apps make the calls themselves.
 
-Eine Ansicht erfordert einen frischen Status. `views` kann `off`, `face` oder `face+body` sein. Nur bei `viewReady` eine Ansicht über `-View Face` oder `-View Body` anfordern. Das Feld `jpeg` der Antwort enthält das Base64-kodierte Bild. Das Bild als JPEG an die Unterhaltung übergeben und den Base64-Text aus der Ausgabe heraushalten.
+Refresh status before requesting a view. `views` can be `off`, `face` or `face+body`. Request `-View Face` or `-View Body` only when `viewReady` is true. The `jpeg` response field contains Base64 image data. Pass the JPEG to the conversation without printing Base64.
 
-Bei `angles=true` und `camera=forma` akzeptiert `-View Body` zusätzlich `-Angle Front|FrontLeft|Left|BackLeft|Back|BackRight|Right|FrontRight`. Links und rechts beziehen sich auf die Figur. `Current` ist der Standard und bewegt die Kamera nie. Bei `camera=cammy` oder `blocked` kannst du die aktuelle Ansicht weiterhin abfragen. Die Freigabe erlischt mit der Sitzung.
+With `angles=true` and `camera=forma`, `-View Body` also accepts `-Angle Front|FrontLeft|Left|BackLeft|Back|BackRight|Right|FrontRight`. Left and right refer to the character. The default `Current` never moves the camera and remains available with `camera=cammy` or `blocked`. Permission expires with the session.
 
 ```powershell
 $state = & .\tools\FormaChat.ps1 -Status | ConvertFrom-Json
@@ -117,24 +117,24 @@ if ($state.ok -and $state.viewReady) {
 ```
 
 ```powershell
-# Im Forma-Projektverzeichnis
+# From the Forma project directory
 $state = & .\tools\FormaChat.ps1 -Controls | ConvertFrom-Json
 if ($state.ok -and $state.ready -and $state.sliders -contains 'nosewide') {
-    $edit = '{"title":"Nase etwas schmaler","sliders":{"nosewide":-0.1}}'
+    $edit = '{"title":"Slightly narrower nose","sliders":{"nosewide":-0.1}}'
     $result = & .\tools\FormaChat.ps1 -Session $state.session -Revision $state.revision -EditJson $edit | ConvertFrom-Json
 }
 ```
 
-Rufe anschließend `& .\tools\FormaChat.ps1` auf. Ein angenommenes Ergebnis mit `pending=true` wartet auf die reguläre Aktualisierung über Customize+. Prüfe dieselbe Sitzung und Revision mit `pending=false`. `temporary` gibt an, ob Forma gerade eine temporäre Vorschau hält. Der Status bestätigt die technische Verarbeitung. Beurteile die Wirkung separat am Modell. Mit `-Undo -Session $result.session -Revision $result.revision` lässt sich genau dieser Schritt zurücknehmen, sofern er noch der letzte unveränderte Chat-Schritt ist.
+Then run `& .\tools\FormaChat.ps1`. An accepted result with `pending=true` awaits the normal Customize+ update. Verify the same session and revision with `pending=false`. `temporary` indicates an active temporary preview. Status confirms processing. Judge the visual effect separately on the model. Use `-Undo -Session $result.session -Revision $result.revision` while this is still the last unchanged chat step.
 
-Jede Anfrage überträgt eine UTF-8-Zeile mit höchstens 16.384 Byte. `title` ist der kurze Name der neuen Ebene. `sliders` enthält bis zu 64 Reglerwerte zwischen −1 und 1. Die Werte wirken zusätzlich zu den bisherigen Ebenen und auf beide Seiten. `bones` kann bis zu 128 getrennte, ausdrücklich benannte Kontrollen enthalten. Für jede Kontrolle sind folgende Felder möglich.
+Each request is one UTF-8 line of up to 16,384 bytes. `title` names the new layer. `sliders` accepts up to 64 values from −1 to 1, applied to both sides in addition to existing layers. `bones` accepts up to 128 distinct named controls with the following fields.
 
-| Feld | Bedeutung |
+| Field | Meaning |
 |---|---|
-| `name` | Pflichtfeld aus der aktuellen Kontrollliste |
-| `moveMm` | Drei Werte in Körperachsen, seitlich, aufwärts und vorwärts. Je Achse bis 5 mm im Gesicht oder 20 mm am Körper |
-| `turnDeg` | Lokale Drehung in Grad um Y, X und Z, jeweils bis ±15 |
-| `scalePct` | Relative Skalierung in lokalen Achsen X, Y, Z, jeweils bis ±20 Prozent |
-| `mirror` | Bei `true` den Ausdruck auch auf den passenden Gegenpart spiegeln. Standard ist `false`. Die Symmetrieeinstellung des Editors bleibt erhalten. |
+| `name` | Required name from the current control list |
+| `moveMm` | Body axes in lateral, upward and forward order. Maximum per axis is 5 mm for the face or 20 mm for the body. |
+| `turnDeg` | Local rotation around Y, X and Z, up to ±15 degrees each |
+| `scalePct` | Relative local X, Y and Z scale, up to ±20% each |
+| `mirror` | Set `true` to mirror onto the matching counterpart. Defaults to `false`. Editor symmetry stays unchanged. |
 
-Eine ungültige, geschützte oder nicht verfügbare Kontrolle verwirft die ganze Anfrage. Auch die üblichen Grenzen für das kombinierte Ergebnis und maximal 32 Ebenen gelten weiterhin.
+An invalid, protected or unavailable control rejects the entire request. Normal combined-result limits and the 32-layer cap still apply.

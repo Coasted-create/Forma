@@ -1,91 +1,90 @@
-# Prüfprotokoll · Forma 2.3.2-dev
+# Test report · Forma 2.3.2-dev
 
-**20. Dezember 2026** · Privater Release-Build für Windows x64, .NET SDK 10.0.401, Dalamud 15.0.4.3 mit API 15, Customize+ 2.2.1.3 und Spielstand `2026.11.25.0000.0000`. Der Bericht bezieht sich auf den lokalen Prüflauf dieser Ausgabe. Das mit jedem Build erzeugte `validation.json` nennt den Hash der geprüften Assembly und die Prüfungen, die in diesem jeweiligen Lauf eingeschaltet waren.
+**December 20, 2026** · Private release build for Windows x64, .NET SDK 10.0.401, Dalamud 15.0.4.3 with API 15, Customize+ 2.2.1.3 and game build `2026.11.25.0000.0000`. This report covers the local validation run for this release. Each build generates `validation.json` with the tested assembly hash and the checks enabled for that run.
 
-## Ergebnis
+## Results
 
-**Referenzvergleich 2.3.2** · Die automatisierten Tests verwenden synthetische Bilddaten und simulieren Zwischenablage, Texturen und den Dateidrop in einem ImGui-Testfenster. Die Bildauswahl wird ab Übergabe des Dateipfads geprüft. Die echte Zwischenablage bleibt unberührt. Die Bedienung mit Explorer und FFXIV ist Teil der Ingame-Prüfung.
+**Reference matching in 2.3.2.** Automated tests use synthetic images and simulate clipboard, textures and file drops in an ImGui test window. File selection coverage begins when the path is received. The actual clipboard stays untouched. Explorer and FFXIV interaction still require in-game checks.
 
-**Ganzkörperstudio 2.3.1** · Der Archivtest setzt den Miqo’te-Kopf und beide Verbindungsstücke mit Ausrüstung für das weibliche Hyuran-Modell zusammen. Er misst die Kragenhöhe vor und nach der Anpassung und vergleicht die Pixel von vorn, von der Seite und von hinten mit und ohne das vereinfachte Ganzkörpermodell in Slot 15. Die Tests verwenden die Ruhepose. Die Ausrüstung und Animationen der eigenen Spielfigur müssen im Spiel geprüft werden.
+**Body Studio in 2.3.1.** The archive test combines a Miqo’te head and both connectors with equipment for the female Hyur model. It measures collar height before and after fitting and compares front, side and back pixels with and without the simplified body in slot 15. Tests use the rest pose. Actual character equipment and animations require in-game checks.
 
-**Gemeinsamer Build 2.3** · Die Prüfungen decken Nachbearbeitung freigegebener Ebenen, Varianten, Spiegelung, geschützte Bereiche, Gesichtsgrenzen und die Rücknahme ab. Der Kameratest simuliert auch feste Porträtwinkel, Detailausschnitte und die erneute Verwendung von Objektiveinstellungen. Das Ganzkörperstudio rendert Testgeometrie mit Tiefenpuffer. Die ImGui-Prüfung simuliert die Übergabe der fertigen Textur. Zwei Testtexturen prüfen die Referenzansicht und die Eingabe von Messpunkten. Die Formprüfung verwendet synthetische Schnittflächen und Lidbewegungen. Die Bibliotheksprüfung lädt Teilvorlagen samt Versionsverlauf aus einem temporären Verzeichnis neu.
+**Combined 2.3 build.** Checks cover refining authorized layers, variants, mirroring, protected regions, facial limits and undo. Camera tests simulate fixed portrait angles, detail crops and lens reuse. Body Studio renders test geometry with a depth buffer. ImGui tests simulate delivery of the finished texture. Two test textures cover reference display and measurement input. Shape review uses synthetic cross-sections and eyelid movements. Library tests reload partial presets and version history from a temporary directory.
 
-**KI-Assistent** · Die Tests prüfen die Erzeugung getrennter Projekte für Codex, Claude Code und Claude Desktop, die Erhaltung abweichender Dateien, die eingebetteten Skripte und den lokalen Statusabruf. Ein separater Prozess prüft die MCP-Verbindung mit beiden realen Skripten und einem simulierten Editor. Er prüft unter anderem die Vorschau, die Zurückweisung einer veralteten Revision, die Rücknahme, den Nur-Bild-Zugriff und den Empfang eines Bildblocks. Die Protokollprüfungen stehen separat unter `mcpProtocolChecks` in `validation.json`.
+**AI Assistant.** Tests cover separate projects for Codex, Claude Code and Claude Desktop, preservation of modified files, embedded scripts and local status. A separate process tests MCP using both real scripts and a simulated editor. Checks include preview, stale revision rejection, undo, image-only access and receipt of an image block. See `mcpProtocolChecks` in `validation.json` for protocol results.
 
-Ausstehend sind der Ablauf mit einem angemeldeten Assistenten in diesem Build, die Einrichtung in Claude Desktop und die Prüfung auf einem zweiten Rechner.
+Testing with a signed-in assistant on this build, Claude Desktop setup and a second PC remains pending.
 
-Die Kameratests verwenden eine lokale Kamerastruktur und simulierte Blickrichtungen. Sie prüfen alle acht Winkel in beiden Drehrichtungen, Abbruch, Rückkehr, Kamerawechsel und die Freigabe pro Sitzung. Der Cammy-Test verwendet einen Testanbieter für die öffentliche Eigenschaft `Enabled` und einen simulierten Befehlsdienst. Der getrennte Test `tests/AngleViews.ps1 -Slow` verwendet temporäre Testverbindungen mit zufälligen Namen. Die optische Beurteilung einer echten Kamerafahrt bleibt ein eigener Ingame-Test.
+Camera tests use a local camera structure and simulated viewing directions. They cover all eight angles in both rotation directions, cancellation, restoration, camera replacement and session permissions. Cammy tests use a test provider for the public `Enabled` property and a simulated command service. The separate `tests/AngleViews.ps1 -Slow` test uses randomly named temporary connections. Visual inspection of real camera movement requires an in-game test.
 
-**Schnelleinrichtung und C+-Vorlagen** · Die Tests fangen die Startanforderungen ab und überprüfen Pfad, Starttext und Ausweichlösung. Die Prüfung für Claude Desktop verwendet ausschließlich temporäre Testeinstellungen. Für den Direktimport wurden die Typen der installierten Customize+-DLL, ihr Vorlagenlader und ihr Kopierkonstruktor geprüft. Die Registrierung wird mit einem Testdienst simuliert. Ein vorhandenes Profil wurde dabei nicht beschrieben.
+**Quick setup and C+ templates.** Tests intercept launch requests and check the path, starter prompt and fallback. Claude Desktop tests use only temporary settings. Direct import checks cover types in the installed Customize+ DLL, its template loader and copy constructor. A test service simulates registration. No existing profile was written.
 
-**Offene [Abnahme im Spiel](IN_GAME_TEST.md) für 2.3.2** · Prüfe den App-Start, die Verbindung aus einem lokalen Chat und die dauerhafte Erstellung einer neuen C+-Vorlage. Bei festen Ganzkörperwinkeln sind das Einpassen einer zu kleinen oder zu nahen Figur, die Rückkehr zur Ausgangsansicht und der Abbruch durch Ziehen zu prüfen.
+**Pending [in-game validation](IN_GAME_TEST.md) for 2.3.2.** Check app launch, connection from local chat and persistence of a new C+ template. For fixed body angles, test framing from too far away and too close, camera restoration and drag cancellation.
 
-Die Bildtests simulieren projizierte Gesichts- und Körperpunkte sowie den Textur- und JPEG-Dienst. Der separate Pipe-Test überträgt eine synthetische Antwort mit der maximalen Nutzlast über den PowerShell-Client. Die tatsächliche Aufnahme der Figur und die optische Qualität im Spiel sind damit noch nicht geprüft.
+Image tests simulate projected face and body points and texture and JPEG services. A separate pipe test sends a synthetic maximum-size response through the PowerShell client. Actual character capture and visual quality remain unverified.
 
-| Gegenstand | Beobachtung |
+| Subject | Observation |
 |---|---|
-| Kompilierung | 0 Fehler und 0 Warnungen bei vollständigem Release-Neubau der beiden Projekte |
-| Automatisierter Testlauf | Vollständiger lokaler Durchlauf mit Spielarchiv, Modellen, Customize+-Vertragsprüfung und ImGui. Anzahl und SHA-256 der geprüften Assembly stehen in `validation.json`. |
-| Geometrie in Ruhepose | 3.460 von 3.460 gezielten Strahlen trafen Flächen mit normierten Gewichten |
-| Simulierte Bewegung | 5.713 von 5.713 nächstliegenden Trefferpositionen stimmten mit einer unabhängig berechneten Referenz überein, darunter 375 Verdeckungen |
-| Modellbestand | 18 Gesichtstypen nach Rasse und Geschlecht sowie 12 Ausrüstungsmodelle aus dem Spielarchiv und 14 lokale Moddateien |
-| Gesichtsbereiche | 12.256 von 12.256 Treffern auf 112 Gesichtsdateien aus dem Spielarchiv und 325 lokal unterschiedlichen Moddateien. Bei 6.128 dieser Strahlen lag eine künstliche, an den Kopf gebundene Fläche vor der Haut. |
-| Oberfläche | Sechs Modi und sieben Fensterbereiche, Deutsch und Englisch, 460 × 390, 550 × 780 und 720 × 850. Zwei Startzustände zusätzlich. |
-| Bereichskonturen | 12.256 von 12.256 sichtbaren Masken mit transparentem Rand. Wiederholte Treffer derselben Partie stimmen in Lage, Raster und Deckkraft überein. |
-| Pinselverlauf | 12.256 von 12.256 lokal berechneten Verläufen mit sichtbarer Mitte, transparentem Außenrand und begrenzten Helligkeitsunterschieden zwischen benachbarten Stützstellen |
-| Ingame-Abnahme | Offen. Das Entwicklungsplugin wird vor dem Aktualisieren des bestehenden Entwicklungspfads in einem getrennten Verzeichnis getestet. Der automatische Testlauf bedient das Spiel nicht. |
+| Compilation | Full release rebuild of both projects with 0 errors and 0 warnings |
+| Automated run | Full local run with game archive, models, Customize+ contract checks and ImGui. See `validation.json` for check count and assembly SHA-256. |
+| Rest pose geometry | 3,460 of 3,460 targeted rays hit surfaces with normalized weights |
+| Simulated movement | 5,713 of 5,713 nearest hit positions matched an independent reference, including 375 occlusions |
+| Model sample | 18 face types by race and sex, 12 equipment models from the game archive and 14 local mod files |
+| Facial regions | 12,256 of 12,256 hits across 112 game archive faces and 325 distinct local mod files. For 6,128 rays a synthetic head-bound surface covered the skin. |
+| Interface | Six modes and seven panels in German and English at 460 × 390, 550 × 780 and 720 × 850, plus two startup states |
+| Feature contours | 12,256 of 12,256 visible masks had transparent edges. Repeat hits within a feature matched in position, grid and opacity. |
+| Brush gradients | 12,256 of 12,256 locally computed gradients had visible centers, transparent edges and bounded brightness differences between adjacent samples |
+| In-game validation | Pending. The development plugin is tested in a separate directory before updating the existing development path. Automated checks do not operate the game. |
 
-Die zusätzlichen Tests mit `--pipe` verwenden zufällige private Windows-Pipes und ein simuliertes Skelett. Sie prüfen den mitgelieferten PowerShell-Client mit Kontrollabfrage, gemischter Vorschau, Status und Rücknahme. Außerdem prüfen sie ungültige Anfragen, Zeitüberschreitungen, Verbindungswechsel, Masken, manuelle Zwischenänderungen und den Schutz des Ausgangsprofils. Der Test-Client spricht ausschließlich mit der simulierten Sitzung.
+Additional `--pipe` tests use random private Windows pipes and a simulated skeleton. They exercise the bundled PowerShell client for control queries, mixed previews, status and undo. They also cover invalid requests, timeouts, connection changes, masks, intervening manual edits and starting profile protection. The test client communicates only with the simulated session.
 
-Die Zahl der Tests bezeichnet einzelne Prüfbedingungen. Viele enthalten jeweils zahlreiche Messungen oder Eingaben. Sie ist keine Zahl realer Spielsitzungen.
+Counts refer to individual assertions. Many include multiple measurements or inputs. They do not measure real game sessions.
 
-## Was bei der Gesichtsauswahl geprüft wurde
+## Face selection coverage
 
-- **Bereichskonturen** – Getrennte Teilmodelle der Oberlippe ergeben eine gemeinsame Fläche. Oberlid und Unterlid verdecken die Iris an den Rändern. Weitere Fälle prüfen unter anderem ausgeblendete Kontrollen, bewegte Haut, starre Gesichter und die Nasenspitze. ImGui erzeugt beim Wechsel des Zeigers innerhalb einer Partie dieselbe Fläche. Bei Deckkraft null bleibt das Auge auswählbar.
-- **Pinselverlauf** – Die Prüfung vergleicht dieselbe gewichtete Fläche mit wechselnden Diagonalen, anderer Unterteilung und überlappender Geometrie. Zusätzliche Fälle prüfen einen schmalen Bereich, zu grobe Flächen, fehlende Projektionsdaten und den Einfluss der Pinselhärte.
-- **Schräger Blick** – Ein zusätzlicher isolierter Vergleich traf an 325 verschiedenen lokalen Gesichtsdateien 22.150 von 22.150 untersuchten Zielen bei 0, 15, 30, 45 und 60 Grad. Bei paarigen Kontrollen wurde die nähere Seite geprüft. Die Stichprobe enthält die jeweils vorhandenen Kontrollnamen aus der neueren Liste. Sie ist getrennt von den frontalen Prüfungen zu zählen.
-- **Feinjustierung und Kamera** – Tests trennen obere und untere Lippen bzw. Lider, geschützte Nachbarbereiche, Iris und Nasenpartien. Bei fünffacher Vergrößerung entspricht die simulierte Tiefenbewegung von fünf Pixeln einem Millimeter. Eine künstliche Kamera prüft Bildausschnitt, Perspektivspeicher und Wiederherstellung. Im Gesichtsstudio dienen eine gekrümmte Testfläche und echte ImGui-Eingaben zur Prüfung von Auswahl, Zoom, Licht und Hintergrund.
+- **Feature contours.** Separate upper lip submodels produce one area. Upper and lower lids occlude the iris at the edges. Other cases include hidden controls, moving skin, rigid faces and the nose tip. ImGui produces the same area as the pointer moves within a feature. Eyes remain selectable at zero opacity.
+- **Brush gradients.** Tests compare the same weighted surface with different diagonals, subdivisions and overlapping geometry. Other cases cover narrow areas, coarse surfaces, missing projection data and brush hardness.
+- **Oblique views.** A separate comparison hit 22,150 of 22,150 targets across 325 distinct local face files at 0°, 15°, 30°, 45° and 60°. Paired controls used the nearer side. The sample includes available control names from the newer list. Count these separately from frontal tests.
+- **Fine adjustment and camera.** Tests distinguish upper and lower lips and lids, protected neighbors, iris and nose regions. At 5× zoom, five pixels of simulated depth movement correspond to one millimeter. A synthetic camera tests framing, saved perspectives and restoration. Face Studio uses a curved test surface and real ImGui input for selection, zoom, light and background.
+- Tests derive skin points from each file's active geometry. Targets include iris, brows, nose bridge, both sides of the nose, cheeks, upper and lower lips and jaw. Each of 427 newer skeleton files uses 14 points. Ten older faces use 15 each with their own eye and lid bones. Standard picking and **Whole face** must both return the expected group. Paired targets also check side, and lips check upper or lower.
+- Each measurement runs once without extra geometry and once with a large quad rigidly attached to `j_kao` in front of the face. In the second pass the nearest geometric hit must always be **Head** while the editable target must remain the correct feature. Separate tests cover occluding hands, rear hits, stacked surfaces in one mesh, rotation, scaling, zoom and absence of large color patches.
+- ImGui tests with a synthetic skeleton click the anatomy map and drag the nose, both eyes, cheeks and mouth corners with 3% neighbor influence. Checks cover target, affected bones, undo, mirroring, wheel input, manual hit selection and unchanged simulated base profile values. Save and reload tests verify filter persistence.
+- A separate offline comparison outside the build script mapped 11 approximate positions from each of two screenshots onto six sample shapes with two hairstyles each. With eye-only alignment, the estimated chin landed on the lower lip in 16 of 24 runs. Adding mouth height alignment produced 264 of 264 correct group assignments. This approximates different proportions. The actual mod combination and game camera remain unverified.
 
-- Die Tests bestimmen Hautpunkte aus der aktiven Geometrie jeder Datei. Sie zielen auf Iris, Brauen, Nasenrücken, beide Nasenseiten, Wangen, obere und untere Lippe sowie Kiefer. Für 427 Dateien mit neuerem Skelett sind es je 14 Punkte, für zehn ältere Gesichter je 15 mit den dortigen Augen- und Lid-Bones. Jede Position muss mit der normalen Auswahl und mit dem Filter **Ganzes Gesicht** die erwartete Gruppe treffen. Bei paarigen Zielen wird die Seite, bei den Lippen zusätzlich oben oder unten geprüft.
-- Jede Messung läuft einmal ohne zusätzliche Geometrie und einmal mit einem großen, starr an `j_kao` gebundenen Viereck vor dem Gesicht. Bei der zweiten Messung muss der vorderste geometrische Treffer in allen Fällen tatsächlich **Kopf** sein. Das Ziel zum Bearbeiten muss trotzdem die richtige Gesichtspartie sein. Getrennte Tests prüfen verdeckende Hände, einen Treffer von hinten, gestaffelte Flächen im selben Mesh, Drehungen, Skalierung, Zoom und das Ausbleiben einer großflächigen Einfärbung.
-- Die ImGui-Prüfung mit einem künstlichen Skelett klickt die Anatomiekarte an und zieht Nase, beide Augen, beide Wangen und beide Mundseiten mit 3 Prozent Nachbareinfluss. Sie überprüft Ziel, betroffene Bones, Rückgängig, Spiegelung, Mausrad, manuelle Trefferwahl und unveränderte Ausgangswerte des simulierten Profils. Ein Speicher- und Ladetest prüft die Beibehaltung der einzelnen Filter.
-- Ein gesonderter Offline-Vergleich außerhalb des Buildskripts übertrug je elf ungefähre Positionen aus zwei Bildschirmaufnahmen auf sechs Beispielformen mit je zwei Frisuren. Bei Ausrichtung allein an den Augen fiel der geschätzte Kinnpunkt in 16 von 24 Durchläufen auf die Unterlippe. Nach zusätzlicher Ausrichtung an der Mundhöhe stimmten 264 von 264 Gruppenzuordnungen. Das ist eine Näherung für unterschiedliche Proportionen. Die reale Modkombination und Spielkamera sind damit nicht verifiziert.
+## Tests performed
 
-## Was tatsächlich ausgeführt wurde
+**Sources and Customize+ contract.** Local Sculpt+ release and development builds and installed libraries were compared against corresponding source revisions. Tests load the real CustomizePlus DLL in an isolated .NET load context and inspect seven IPC signatures and internal members for read-only conflict detection. Real converters for template format 7, profile data objects and re-export process synthetic shapes including single-axis changes and child transforms. Constructed examples cover formats 4–6. No running Customize+ instance participated.
 
-**Quellen und Vertrag mit Customize+** · Die lokale Release- und Entwicklungsfassung von Sculpt+ sowie die installierten Bibliotheken wurden mit den passenden Quellständen abgeglichen. Der Test lädt die echte CustomizePlus-DLL in einen isolierten .NET-Ladekontext. Er prüft die sieben verwendeten IPC-Signaturen und die internen Mitglieder der schreibgeschützten Konfliktprüfung. Die echten Konverter für Vorlagenformat 7, Profil-Datenobjekte und Rückexport verarbeiten synthetische Formen einschließlich einachsiger Änderungen und Kind-Transformationen. Für ältere Formate 4 bis 6 gibt es konstruierte Beispiele. Eine laufende Customize+-Instanz war dabei nicht beteiligt.
+**Session and protection.** The real Forma constructor ran with mock services. Checks covered registration and disposal of commands, events and IPC, version gates, third-party temporary previews, an open template editor, changed base data, unknown return codes, missing IDs, cleanup retries, character changes, A/B and emergency reset. Display and removal IPC calls were simulated. One test covers reset before the first framework update.
 
-**Sitzung und Schutz** · Der echte Forma-Konstruktor wurde mit Dienstattrappen durchlaufen. Registrierung und Freigabe von Befehl, Ereignissen und IPC, die Versionssperre, fremde temporäre Vorschauen, ein geöffneter Vorlageneditor, geänderte Basisdaten, unbekannte Rückgabecodes, fehlende IDs, erneute Bereinigung, Figurenwechsel, A/B und Notfall-Reset wurden kontrolliert. Die IPC-Aufrufe zur eigentlichen Anzeige und Entfernung wurden simuliert. Ein Test prüft den Reset vor dem ersten Framework-Update.
+**Input and layout.** Local Dalamud bindings and `cimgui.dll` create an independent ImGui context. Mouse and keyboard events select modes, regions, layers and sliders. A synthetic weighted mesh exercises window logic through the simulated IPC call. Screenshots come from ImGui draw lists using system fonts and a local icon font. The browser report shows 128 views including 54 for setup of the three apps.
 
-**Eingabe und Layout** · Die Tests erzeugen mit den lokalen Dalamud-Bindings und `cimgui.dll` einen eigenen ImGui-Kontext. Maus- und Tastaturereignisse wählen Modi, Bereiche, Ebenen und Regler aus. Ein künstliches gewichtetes Mesh führt durch die Fensterlogik bis zum simulierten IPC-Aufruf. Die Bildschirmbilder stammen aus den ImGui-Zeichenlisten mit Systemschriften und einem lokalen Symbolfont. Der Browserbericht zeigt 128 Ansichten, darunter 54 für die Einrichtung der drei Apps.
+**Model processing.** Lumina reads original data directly from SqPack. Additional files come from local mod storage. Alongside individual checks, model groups went through production preprocessing. For four artificial poses per model, block-based picking was compared with a separate calculation over all triangles. Allowed position error was 0.00001 model units. These checks cover the algorithm. Actual character rest pose, mods, transparency, game camera and projection may differ.
 
-**Modellverarbeitung** · Lumina liest Originaldaten direkt aus SqPack. Weitere Dateien kommen von der lokalen Modablage. Zusätzlich zur Einzelprüfung wurden Modellgruppen über die produktive Vorverarbeitung eingelesen. In vier künstlichen Posen je Modell wurde das blockweise Auswählen mit einer separaten Berechnung über alle Dreiecke verglichen. Die zulässige Positionsabweichung beträgt 0,00001 Modelleinheiten. Geprüft wurde die Rechenmethode. Die reale Ruhepose der persönlichen Figur, Modkombination, Materialtransparenz, Kamera und Projektion des Spiels können abweichen.
+**Client structures.** Synthetic data using real FFXIVClientStructs types covered two partial skeletons, face attachment, orientation, parent relationships, additional bones, invalid rotations and cyclic parents. A synthetic camera tested focus, zoom, seven restored values and camera object changes. Tests neither read nor changed game process memory.
 
-**Clientstrukturen** · In eigens angelegten Testdaten mit den echten Typen von FFXIVClientStructs wurden zwei Teilskelette, Gesichtsansatz, Orientierung, Elternbeziehungen, Zusatz-Bones, defekte Rotationen und zyklische Elternbeziehungen geprüft. Eine synthetische Kamera prüft Fokus, Zoom, sieben wiederhergestellte Werte und Wechsel des Kameraobjekts. Es wurde keine Speicherstelle eines Spielprozesses gelesen oder verändert.
+**Editing and data.** Checks included 5,000 rotations with critical angles, symmetry, multi-selection, per-side sliders, all 66 sliders on a reference skeleton, masks, smoothing, layer order and locks. Storage tests in temporary folders covered truncated files, backup recovery, version limits and rejection of unknown newer data. A second read before shutdown simulated recovery after interruption.
 
-**Bearbeitung und Daten** · Die Prüfungen enthalten unter anderem 5.000 Rotationen einschließlich kritischer Winkel, Symmetrie, Mehrfachauswahl, Regler pro Seite, alle 66 Regler auf einem Referenzskelett, Masken, Glätten, Ebenenreihenfolge und Sperren. Speicherprüfungen in temporären Ordnern decken abgeschnittene Dateien, Wiederherstellung aus Sicherungen, Versionsgrenzen und die Ablehnung unbekannter neuerer Daten ab. Ein zweites Einlesen vor dem Beenden simuliert die Wiederaufnahme nach einem Abbruch.
+**Update scope.** Tests write to dedicated temporary directories. The update covers only Forma program files at the existing development path. The ZIP excludes third-party DLLs, original models and profiles.
 
-**Umfang des Updates** · Der Testlauf schreibt seine Daten in eigene temporäre Verzeichnisse. Das Update betrifft ausschließlich die Forma-Programmdateien am bisherigen Entwicklungspfad. Im ZIP liegen weder fremde DLLs noch Originalmodelle oder Profile.
+## Reproduce from source
 
-## Reproduzieren im Quellpaket
-
-Starte PowerShell 7.2 oder neuer im entpackten Quellordner. Die Grundprüfung setzt lokale Dalamud-Referenzen voraus. Für die Oberflächentests werden zusätzlich `cimgui.dll`, die Segoe-UI-Schriften von Windows und `FontAwesomeFreeSolid.otf` aus den lokalen Dalamud-Ressourcen verwendet.
+Open PowerShell 7.2 or newer in the extracted source directory. Basic checks require local Dalamud references. UI tests also require `cimgui.dll`, Windows Segoe UI fonts and `FontAwesomeFreeSolid.otf` from local Dalamud resources.
 
 ```powershell
 ./Build.ps1 -Screens -Package
 ```
 
-Für den erweiterten Lauf sind der konkrete Customize+-Ordner, die Spielarchive und optional eigene MDL-Pfade erforderlich. Setze `FFXIV_GAME_DIR` auf das Spielverzeichnis, das den Ordner `sqpack` enthält. Das folgende Beispiel nutzt je eine Liste mit absoluten Pfaden für die allgemeinen Geometrietests und für Gesichtsmodelle mit der Endung `_fac.mdl`. Die Gesichtsprüfung zählt identische Dateiinhalte nur einmal.
+The extended run requires the exact Customize+ folder, game archives and optionally custom MDL paths. Set `FFXIV_GAME_DIR` to the game directory containing `sqpack`. The example uses separate absolute path lists for general geometry and face models ending in `_fac.mdl`. Face tests count identical file contents once.
 
 ```powershell
 $cp = Join-Path $env:APPDATA 'XIVLauncher\installedPlugins\CustomizePlus\2.2.1.3'
 $sqpack = Join-Path $env:FFXIV_GAME_DIR 'sqpack'
-$models = Get-Content -LiteralPath 'C:\Pfad\zu\meiner-modellliste.txt'
-./Build.ps1 -CustomizePlus $cp -Sqpack $sqpack -Models $models -FaceList 'C:\Pfad\zu\gesichter.txt' -Pipe -Screens -Package
+$models = Get-Content -LiteralPath 'C:\path\to\models.txt'
+./Build.ps1 -CustomizePlus $cp -Sqpack $sqpack -Models $models -FaceList 'C:\path\to\faces.txt' -Pipe -Screens -Package
 ```
 
-Die genaue Modellliste bleibt lokal, damit das Quellpaket keine privaten Modpfade enthält. Andere Eingabedateien oder ausgelassene Optionen ändern die Anzahl der Prüfungen. Die Testdateien `artifacts/build.log` und `artifacts/tests.log` enthalten die Einzelresultate. `-Package` überprüft die ZIP-Einträge durch erneutes Öffnen und Vergleichen mit ihren Eingabedateien. `artifacts/SHA256SUMS.txt` enthält die Prüfsummen der beiden Archive und der ausgelieferten DLL.
+The exact model list stays local to keep private mod paths out of the source package. Different inputs or omitted options change the check count. Individual results appear in `artifacts/build.log` and `artifacts/tests.log`. The `-Package` option reopens ZIP entries and compares them with their inputs. See `artifacts/SHA256SUMS.txt` for checksums of both archives and the shipped DLL.
 
-## Noch offen
+## Outstanding checks
 
-Es fehlen eine tatsächliche Spielaufnahme und eine längere Sitzung mit der persönlichen Figur. Besonders wichtig sind das reale Zusammenspiel mit der geladenen Customize+-Instanz, die Wirkung einzelner Regler und Masken, die Mausweitergabe an die Spielkamera, tatsächliches Einfrieren und Freigeben der Animation, die Kopfansicht, Vorschaubilder, Wechsel von Ausrüstung und Gebiet sowie der Zustand nach dem Entladen. Die [Abnahmeliste](IN_GAME_TEST.md) beschreibt die erwarteten Ergebnisse.
+An actual game capture and extended session with the user's character remain pending. Priorities include interaction with the loaded Customize+ instance, individual sliders and masks, mouse input reaching the game camera, animation freeze and release, head view, preview images, equipment and zone changes and state after unloading. See the [acceptance checklist](IN_GAME_TEST.md) for expected results.
