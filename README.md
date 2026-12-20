@@ -5,7 +5,7 @@
 Enable **Customize+** first. In `/xlsettings` → **Experimental** → **Custom Plugin Repositories**, paste this URL, press **+**, enable the entry and save.
 
 ```text
-https://raw.githubusercontent.com/Coasted-create/Forma/main/repo.json
+https://raw.githubusercontent.com/Coasted-create/FormaPlugins/main/repo.json
 ```
 
 Open `/xlplugins`, search for **Forma**, install it and run `/forma`. For automatic updates, right-click the installed plugin and select **Always auto-update**. Disable any development copy before installing from the repository. This feed also includes [Forma Closet](https://github.com/Coasted-create/FormaCloset), which can be installed independently.
