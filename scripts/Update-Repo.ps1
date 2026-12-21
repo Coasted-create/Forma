@@ -3,6 +3,8 @@
 param([string]$LocalRoot, [string]$Output = "$PSScriptRoot/../repo.json")
 $ErrorActionPreference='Stop'
 $headers=@{'User-Agent'='Forma-Dalamud-Feed';Accept='application/vnd.github+json'}
+# Only the GitHub release API uses the workflow token. Package downloads stay public.
+if ($env:FEED_TOKEN -and !$LocalRoot) { $headers.Authorization="Bearer $env:FEED_TOKEN" }
 $previous=if(Test-Path -LiteralPath $Output){ Get-Content -LiteralPath $Output -Raw | ConvertFrom-Json }
 $list=foreach($name in 'Forma','FormaCloset'){
     $repo="Coasted-create/$name"
@@ -14,7 +16,7 @@ $list=foreach($name in 'Forma','FormaCloset'){
         $tag="v$($version.ToString(3))"
         $time=([DateTimeOffset](Get-Item -LiteralPath $package).LastWriteTimeUtc).ToUnixTimeSeconds()
     } else {
-        # Public requests only. A draft, prerelease or unavailable release cannot advance the feed.
+        # A draft, prerelease or unavailable release cannot advance the feed.
         $release=Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/$repo/releases/latest"
         $tag=$release.tag_name
         if ($release.draft -or $release.prerelease -or $tag -cnotmatch '^v\d+\.\d+\.\d+(\.\d+)?$') { throw "Invalid release for $name" }
