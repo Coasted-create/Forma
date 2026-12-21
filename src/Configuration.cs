@@ -40,6 +40,7 @@ public sealed class Configuration : IPluginConfiguration
     public bool CapturePictures { get; set; } = true;
     public bool GalleryGrid { get; set; }
     public bool AllowWardrobe { get; set; }
+    public bool AllowOutfitFit { get; set; }
     public bool AlwaysShowCamera { get; set; }
     public Dictionary<EditorMode, ModeSettings> Modes { get; set; } = [];
     public Dictionary<EditorAction, KeyChord> Bindings { get; set; } = KeyChord.Defaults();

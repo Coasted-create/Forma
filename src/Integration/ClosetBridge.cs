@@ -8,7 +8,7 @@ public sealed partial class Sculptor
     // One temporary shape overlay for the current player. The saved wear choice
     // stays untouched until the closet confirms the equipment step succeeded.
     private sealed record ClosetLease(string Token, LocalActor Owner, SculptShape Shape, int Revision,
-        Guid? Worn, bool DuringEditor, long Deadline, int Rig);
+        Guid? Worn, bool DuringEditor, long Deadline, int Rig, EditLayer? Fit, bool FitOnly);
     private ClosetLease? _closet;
     internal string? ClosetToken => _closet?.Token;
     internal string? ClosetPreview => _closet?.Shape.Name;
@@ -44,6 +44,8 @@ public sealed partial class Sculptor
             var reply = Accept();
             reply["protocol"] = 1;
             reply["shapes"] = enabled;
+            reply["scan"] = enabled && MayInspect;
+            reply["fit"] = enabled && Config.AllowOutfitFit && Provider.Local is {IsLocal:true,InPose:false};
             reply["editor"] = Active;
             reply["edits"] = Active && ChatEdits;
             reply["body"] = Active && Views?.AllowBody == true;
@@ -91,8 +93,9 @@ public sealed partial class Sculptor
             ReleaseCloset();
             return Accept();
         }
-        if (!Config.AllowWardrobe || !StorageReady || Provider.Local is not { IsLocal:true } owner)
+        if (!Config.AllowWardrobe || !StorageReady || Provider.Local is not { IsLocal:true, InPose:false } owner)
             return Deny("shapes_disabled");
+        if (op=="fitScan")return FitScan(args,now);
         if (op=="list")
         {
             return new JObject
@@ -144,6 +147,7 @@ public sealed partial class Sculptor
                 _closet=lease with {Deadline=now+8000};
                 return Accept();
             }
+            if (lease.FitOnly) return Deny("temporary_only");
             if (!_preview.Validate(true) || !ConfirmLinkedRig(lease)) { ReleaseCloset(); return Deny("lease_lost"); }
             Library.Worn=lease.Shape.Id;
             if (!TryStore(Store.Save)) { Library.Worn=lease.Worn; return Deny("storage_error"); }
@@ -163,9 +167,20 @@ public sealed partial class Sculptor
             committed["afterEditor"]=Active;
             return committed;
         }
-        if (op!="preview" || !Guid.TryParseExact((string?)args["id"],"N",out var idRequested) ||
-            Library.Shapes.FirstOrDefault(s=>s.Id==idRequested && s.Feature==null) is not { } shape ||
-            (int?)args["revision"]!=shape.Revision) return Deny("stale_shape");
+        // A distinct operation prevents older plugins from silently dropping fit data.
+        if(op is not ("preview" or "previewFit"))return Deny("invalid_request");
+        if(op=="previewFit" && !Config.AllowOutfitFit)return Deny("fit_disabled");
+        var fit=op=="previewFit" ? ReadOutfitFit(args["fit"]) : null;
+        if(op=="previewFit" && fit==null || op=="preview" && args["fit"]!=null)return Deny("invalid_fit");
+        bool fitOnly=fit!=null && (string?)args["id"]==null;
+        SculptShape? shape=null;
+        if(!fitOnly)
+        {
+            if(!Guid.TryParseExact((string?)args["id"],"N",out var idRequested) ||
+                Library.Shapes.FirstOrDefault(s=>s.Id==idRequested && s.Feature==null) is not { } saved ||
+                (int?)args["revision"]!=saved.Revision)return Deny("stale_shape");
+            shape=saved;
+        }
         if (_closet != null && ((string?)args["lease"]!=_closet.Token || !LeaseValid(_closet,now))) return Deny("occupied");
         if (CleanupPending || !Provider.Ready || Active && (InGesture || Evolving || Blending || Paused ||
             _showOriginal || _compare!=null || Locked.Count!=0 || Document.Layers.Any(l=>l.Locked) ||
@@ -183,6 +198,7 @@ public sealed partial class Sculptor
             }
             if (!_preview.Validate(true)) throw new InvalidOperationException();
             if (!Active) SetRig(_environment.ReadRig(owner));
+            shape??=SnapshotForFit();
             var report=Compatibility(shape);
             // Do not silently drop unsupported edits from an outfit preset.
             bool invalidRig=Health.Invalid.Length!=0 || Health.Cycles.Length!=0;
@@ -191,11 +207,16 @@ public sealed partial class Sculptor
                 if (!Active && prior==null) { EndWear(); _nextRetry=0; }
                 return Deny(invalidRig ? "invalid_rig" : "incompatible_shape");
             }
+            var output=OutfitOutput(shape,fit);
+            if(output==null)
+            {
+                if(!Active && prior==null){EndWear();_nextRetry=0;}
+                return Deny("incompatible_fit");
+            }
             Views?.Discard();
-            var output=Compose(DocumentOf(shape));
             if (!Send(output)) throw new InvalidOperationException();
             var lease = new ClosetLease(Guid.NewGuid().ToString("N"),owner,shape,shape.Revision,
-                Library.Worn,Active,now+8000,_rigVersion);
+                Library.Worn,Active,now+8000,_rigVersion,fit,fitOnly);
             _closet=lease;
             if (Active) _dirty=false;
             return new JObject { ["ok"]=true, ["lease"]=lease.Token };
@@ -242,9 +263,9 @@ public sealed partial class Sculptor
     }
 
     private bool LeaseValid(ClosetLease lease,long now) =>
-        Config.AllowWardrobe && now<lease.Deadline && lease.Owner==Provider.Local && _actor==lease.Owner &&
+        Config.AllowWardrobe && (lease.Fit==null || Config.AllowOutfitFit) && now<lease.Deadline && lease.Owner==Provider.Local && _actor==lease.Owner &&
         lease.DuringEditor==Active && StorageReady && Library.Worn==lease.Worn &&
-        Library.Shapes.Contains(lease.Shape) && lease.Shape.Revision==lease.Revision && !Paused;
+        (lease.FitOnly || Library.Shapes.Contains(lease.Shape)) && lease.Shape.Revision==lease.Revision && !Paused;
 
     internal void CheckCloset(long now)
     {
@@ -259,7 +280,9 @@ public sealed partial class Sculptor
             if (lease.Rig!=_rigVersion)
             {
                 var report=Compatibility(lease.Shape);
-                if (report.MissingBones.Length+report.MissingSliders.Length!=0 || !Send(Compose(DocumentOf(lease.Shape))))
+                if (Health.Invalid.Length!=0 || Health.Cycles.Length!=0 ||
+                    report.MissingBones.Length+report.MissingSliders.Length!=0 ||
+                    OutfitOutput(lease.Shape,lease.Fit) is not { } output || !Send(output))
                 { ReleaseCloset(); return; }
                 _closet=lease with {Rig=_rigVersion};
             }

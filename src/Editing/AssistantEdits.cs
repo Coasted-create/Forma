@@ -134,8 +134,11 @@ public sealed partial class Sculptor
     }
 
     // Stage every change off-document. One validated transaction creates a single undo entry.
-    internal string? ApplyAssistant(AssistantEdit edit)
+    internal string? ApplyAssistant(AssistantEdit edit) => ApplyEdits(edit,false);
+
+    private string? ApplyEdits(AssistantEdit edit,bool local)
     {
+        string prefix=local ? Loc.T("Design") + " · " : Prefix;
         if (!Editable || InGesture || Evolving || Blending || _disposed)
             return "The editor is busy or read-only.";
         if (_actor is not { IsLocal: true } actor || actor != Local || _preview.Base?.Actor != actor)
@@ -164,8 +167,8 @@ public sealed partial class Sculptor
                 foreach (var item in variants)
                 {
                     if (!Valid(item) || item.Relative || item.LayerId != null || item.Variants != null || item.Choose || item.Replace ||
-                        grant.Any(l => l.Name == Prefix + item.Title)) return "Invalid or duplicate alternative.";
-                    var layer = new EditLayer { Name = Prefix + item.Title, VariantGroup = group };
+                        grant.Any(l => l.Name == prefix + item.Title)) return "Invalid or duplicate alternative.";
+                    var layer = new EditLayer { Name = prefix + item.Title, VariantGroup = group };
                     if (!candidate.Add(layer)) return "Could not add an alternative.";
                     if (WriteEdit(item, layer, false) is { } problem) return problem;
                     if (CheckChange(candidate, baseline, item, out var output) is { } error) return error;
@@ -224,9 +227,9 @@ public sealed partial class Sculptor
             candidate.Validate();
             if (candidate.Snapshot().Length > ShapeCodec.MaxChars) return "The layer document is too large.";
             if (!_preview.Validate(true)) return "Customize+ preview ownership or profile changed.";
-            _history.Push(before, Prefix + edit.Title);
+            _history.Push(before, prefix + edit.Title);
             Document = candidate;
-            foreach (var layer in grant) Grant(layer);
+            if (!local) foreach (var layer in grant) Grant(layer);
             Changed();
             return null;
         }

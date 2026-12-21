@@ -6,7 +6,7 @@ using Dalamud.Interface;
 namespace Forma;
 
 /// <summary>
-/// The workbench: a window of its own with your head as a plain clay model. Turn it freely, come as close as you like,
+/// The workbench: a window of its own with your head as a textured or clay model. Turn it freely, come as close as you like,
 /// and take hold of the skin itself: the area a part moves lights up under the mouse, and dragging shapes it. Your
 /// character in the game changes along and stays the place to judge the result (skin, make-up, light).
 /// </summary>
@@ -34,6 +34,8 @@ public sealed partial class SculptWindow
 
     private void CloseWorkbench()
     {
+        DropFaceAtlas();
+        _expression = StudioExpression.Current;
         _benchOpen = false;
         _benchMode = 0;
         _benchDrag = null;
@@ -60,6 +62,7 @@ public sealed partial class SculptWindow
             try
             {
                 DrawBenchBar(s);
+                DrawFaceTools(bones, s);
                 DrawBenchCanvas(bones, s);
             }
             catch (Exception ex)
@@ -127,6 +130,7 @@ public sealed partial class SculptWindow
         ImGui.SameLine();
         if (Icons.Button(FontAwesomeIcon.Sync, "benchreload"))
         {
+            DropFaceAtlas();
             _bench?.Clear();
             _benchFitted = false;
         }
@@ -204,7 +208,8 @@ public sealed partial class SculptWindow
         }
         _benchExtent = extent;
 
-        bench.Pose(bones);
+        RefreshFaceAtlas(bench);
+        bench.Pose(ExpressionPreview.Apply(bones,_expression,_expressionStrength));
 
         // ---- where every point is on screen and the triangles that face you (far ones first) ----
         var view = Quaternion.CreateFromAxisAngle(Vector3.UnitX, _benchPitch) * Quaternion.CreateFromAxisAngle(Vector3.UnitY, _benchYaw);
@@ -246,7 +251,11 @@ public sealed partial class SculptWindow
         draw.AddRectFilled(min, min + size, Theme.U32(shown.Lighting.Background), 8 * s);
         draw.PushClipRect(min, min + size, true);
         var white = ImGui.GetFontTexUvWhitePixel();
-        const int chunk = 4000;
+        bool textured = shown.Atlas!=null && _faceTexture!=null;
+        if(textured)draw.PushTextureID(_faceTexture!.Handle);
+        try
+        {
+            const int chunk = 4000;
         for (var start = 0; start < shown.TriCount; start += chunk)
         {
             var n = Math.Min(chunk, shown.TriCount - start);
@@ -255,13 +264,18 @@ public sealed partial class SculptWindow
             {
                 var t = shown.Order[i];
                 int a = shown.Tri[t * 3], b = shown.Tri[t * 3 + 1], c = shown.Tri[t * 3 + 2];
-                draw.PrimVtx(shown.Screen[a], white, shown.Colour[a]);
-                draw.PrimVtx(shown.Screen[b], white, shown.Colour[b]);
-                draw.PrimVtx(shown.Screen[c], white, shown.Colour[c]);
+                draw.PrimVtx(shown.Screen[a], textured?shown.TextureUvs[a]:white, shown.Colour[a]);
+                draw.PrimVtx(shown.Screen[b], textured?shown.TextureUvs[b]:white, shown.Colour[b]);
+                draw.PrimVtx(shown.Screen[c], textured?shown.TextureUvs[c]:white, shown.Colour[c]);
             }
         }
 
-        draw.PopClipRect();
+        }
+        finally
+        {
+            if(textured)draw.PopTextureID();
+            draw.PopClipRect();
+        }
 
         // ---- the mouse ----
         var hot = _benchPick;

@@ -18,7 +18,7 @@ internal sealed class Provider : IScalingProvider
     public string ReadProfile(Guid id) => ReadThrows || id != Normal ? throw new InvalidOperationException() : Json;
     public ProfileRead Show(ushort index, string json)
     {
-        if (index != 0 || Local is not { IsLocal: true }) throw new InvalidOperationException();
+        if (Local is not { IsLocal: true } actor || index != actor.Index) throw new InvalidOperationException();
         Sent.Add(json);
         if (ShowCode != 0 || NullId) return new(ShowCode, null);
         Temporary = Guid.NewGuid();

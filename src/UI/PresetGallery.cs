@@ -171,6 +171,7 @@ public sealed partial class SculptWindow
         if (shape == null) { _message = ""; return; }
         _message = "";
         ShowShape(shape);
+        _collection="";
         Capture(shape);
         _shapeName = "";
         _galleryFilter = "";
@@ -201,6 +202,7 @@ public sealed partial class SculptWindow
                 if (Sculptor.ImportCode(ImGui.GetClipboardText() ?? "") is { } added)
                 {
                     ShowShape(added);
+                    _collection="";
                     _galleryFilter = "";
                     _favShapes = false;
                 }
@@ -232,7 +234,22 @@ public sealed partial class SculptWindow
             _plugin.SaveConfig();
         }
         Tip(Loc.T("Picture grid"));
-        var shown = shapes.Where(x => (!_favShapes || x.Favorite) &&
+        var collections = shapes.SelectMany(x=>x.Collections).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (!collections.Contains(_collection,StringComparer.OrdinalIgnoreCase)) _collection = "";
+        if (collections.Length>0)
+        {
+            ImGui.SetNextItemWidth(-1);
+            if (ImGui.BeginCombo("##collectionFilter",_collection==""?Loc.T("All collections"):_collection))
+            {
+                if (ImGui.Selectable(Loc.T("All collections"),_collection=="")) _collection="";
+                foreach (var label in collections)
+                    if (ImGui.Selectable(label+"##collection",label==_collection)) _collection=label;
+                ImGui.EndCombo();
+            }
+        }
+        var shown = shapes.Where(x => (_collection=="" || x.Collections.Contains(_collection,StringComparer.OrdinalIgnoreCase)) &&
+            (!_favShapes || x.Favorite) &&
             (x.Name + " " + x.Category + " " + x.Tags + " " + AreaTitle(x.Feature ?? "")).Contains(_galleryFilter, StringComparison.OrdinalIgnoreCase)).OrderByDescending(x => x.Favorite)
             .ThenByDescending(x => x.SavedUtc).ToArray();
         if (shown.Length == 0) Wrapped(Theme.Muted, Loc.T("No matching presets."));
@@ -285,7 +302,7 @@ public sealed partial class SculptWindow
         }
         ImGui.EndChild();
         var selected = shapes.FirstOrDefault(x => x.Id == _gallerySelection);
-        if (selected == null) return;
+        if (selected == null || !shown.Contains(selected)) return;
         Icons.Section(Short(selected.Name, 38));
         var isWorn = library.Worn == selected.Id;
         if (Icons.Button(FontAwesomeIcon.Star, "favShape", selected.Favorite ? Theme.Gold : Theme.Faint))
@@ -312,6 +329,7 @@ public sealed partial class SculptWindow
             if (!Sculptor.TryStore(Sculptor.Store.Save)) library.Compare = old;
         }
         Tip(Loc.T("Choose this preset for the A/B button in the toolbar."));
+        ProfileTools(selected,collections,s);
         MixPanel(selected, s);
         VersionComparison(selected, s);
         var compatibility = Sculptor.Compatibility(selected);

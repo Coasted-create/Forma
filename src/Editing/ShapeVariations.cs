@@ -197,7 +197,7 @@ public sealed partial class Sculptor
             var isLeft = bone.Name.EndsWith("_l", StringComparison.Ordinal);
             if (isLeft != fromLeft || !bone.Name.EndsWith(fromLeft ? "_l" : "_r", StringComparison.Ordinal))
                 continue;
-            if (SculptBones.MirrorOf(bone.Name) is not { } twin || !Live.TryGetValue(twin, out var other))
+            if (!CanChange(bone.Name) || SculptBones.MirrorOf(bone.Name) is not { } twin || !CanChange(twin) || !Live.TryGetValue(twin, out var other))
                 continue;
             var (m, t, s) = Get(bone.Name);
             var (m0, t0, s0) = Read(null);

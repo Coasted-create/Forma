@@ -108,7 +108,7 @@ internal static class BrushEngine
                     var distance = offset.Length();
                     if (distance < .00001f || !float.IsFinite(distance)) continue;
                     var travel = Math.Min(distance, settings.Radius * .45f) * (1 - MathF.Exp(-speed * weight * 1.6f));
-                    editor.MoveModel(bone, offset * (settings.Brush == BrushTool.Pinch ? travel : -travel) / distance);
+                    editor.SculptMove(bone, offset * (settings.Brush == BrushTool.Pinch ? travel : -travel) / distance, settings.ProtectJoints);
                     break;
                 case BrushTool.Relax:
                     var local = editor.Get(bone.Name);
@@ -117,7 +117,7 @@ internal static class BrushEngine
                         SculptMath.ToQuaternion(local.Turn), keep)), Vector3.Lerp(Vector3.One, local.Size, keep));
                     break;
                 case BrushTool.Pull:
-                    editor.MoveModel(bone, motion * settings.Strength * weight);
+                    editor.SculptMove(bone, motion * settings.Strength * weight, settings.ProtectJoints);
                     break;
                 case BrushTool.Inflate:
                 case BrushTool.Shrink:

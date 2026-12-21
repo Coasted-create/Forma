@@ -33,6 +33,28 @@ internal readonly struct RegionProjection
         return new(clip, position, size, Vector3.Normalize(depth));
     }
 
+    // A GPose camera may be independent of the regular camera. Recover its
+    // model-space sight line from the same x, y and w equations used for drawing.
+    // Avoid z inversion so reversed depth and infinite far planes both work.
+    internal SurfaceRay? SightLine(Vector2 relative)
+    {
+        if(!float.IsFinite(relative.LengthSquared()) || relative.X<0 || relative.Y<0 ||
+            relative.X>=2*_half.X || relative.Y>=2*_half.Y)return null;
+        var x=new Vector3(_clip.M11,_clip.M21,_clip.M31);
+        var y=new Vector3(_clip.M12,_clip.M22,_clip.M32);
+        var w=new Vector3(_clip.M14,_clip.M24,_clip.M34);
+        var u=Vector3.Cross(y,w);
+        var v=Vector3.Cross(w,x);
+        var z=Vector3.Cross(x,y);
+        float det=Vector3.Dot(z,w);
+        var eye=-(u*_clip.M41+v*_clip.M42+z*_clip.M44)/det;
+        var screen=relative/_half-Vector2.One;
+        var forward=Vector3.Normalize((u*screen.X-v*screen.Y+z)/det);
+        if(!float.IsFinite(eye.LengthSquared()+forward.LengthSquared()) ||
+            !Agrees(eye+forward,relative+_position))return null;
+        return new(eye,forward);
+    }
+
     internal Vector2? Project(Vector3 model)
     {
         var v = Vector4.Transform(new Vector4(model, 1f), _clip);

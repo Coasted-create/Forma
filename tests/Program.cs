@@ -239,6 +239,7 @@ var scratch = Directory.CreateTempSubdirectory("Forma-tests-");
 try
 {
     SessionTests.Run(Check, scratch.FullName);
+    SuiteTests.Run(Check, scratch.FullName);
 ClosetBridgeTests.Run(Check, scratch.FullName);
     StudioWorkflowTests.Run(Check, scratch.FullName);
     ChatPreviewTests.Run(Check, scratch.FullName, args);

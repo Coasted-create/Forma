@@ -41,16 +41,43 @@ internal static class ClosetBridgeTests
         e.Locked.Clear();
         check("closet: stale revision", !Ok(Request(2)));
         string Start() => (string?)Call(Request())["lease"] ?? throw new Exception("No linked preview.");
+        var fit=new {op="previewFit",fit=new{hips=-15,thighs=10}};
+        check("closet: separate permission for fit",!Ok(fit) && (bool?)Call(new{op="status"})["fit"]==false);
+        config.AllowOutfitFit=true;
+        check("closet: strict list, integer bounds and non-zero adjustments",
+            !Ok(new{op="previewFit",fit=new{hips=26}}) && !Ok(new{op="previewFit",fit=new{nose=2}}) &&
+            !Ok(new{op="previewFit",fit=new{hips=2.1}}) && !Ok(new{op="previewFit",fit=new{chest=0}}));
+        var overlay=(string?)Call(fit)["lease"];
+        check("closet: fit only cannot alter the saved character or be committed",
+            overlay!=null && host.Ipc.Sent.Last()!=before && !Ok(new{op="commit",lease=overlay}) &&
+            e.Document.Snapshot()==draft && e.Library.Worn==null && host.Ipc.Json==original);
+        config.AllowOutfitFit=false;
+        Tick();
+        check("closet: revoking fit restores previous draft",e.ClosetToken==null && host.Ipc.Sent.Last()==before);
+        config.AllowOutfitFit=true;
         var lease=Start();
         Tick();
         check("closet: reversible active overlay without editor writes",
             !e.Editable && e.ClosetPreview==body.Name && e.Library.Worn==null && draft==e.Document.Snapshot() &&
             host.Ipc.Sent.Last()!=before && !Ok(Request()) && !Ok(new{op="commit",lease="stale"}));
+        check("closet: fit scans are bound to the preview owner",!Ok(new{op="fitScan"}) &&
+            !Ok(new{op="fitScan",lease="stale"}));
+        var scan=(string?)Call(new{op="fitScan",lease})["ticket"];
+        check("closet: frame scan requested once", scan?.Length==32 && e.PendingInspection==scan &&
+            (bool?)Call(new{op="fitScan",lease,ticket=scan})["pending"]==true && !Ok(new{op="fitScan",lease}));
+        e.CompleteInspection("stale",null);
+        check("closet: stale completion cannot displace an active scan",e.PendingInspection==scan);
+        e.CompleteInspection(scan,new ContactReport(3,14,true,[new("private","mesh",2)]){Regions=[new("hips",3,2)]});
+        var result=Call(new{op="fitScan",lease,ticket=scan});
+        check("closet: one-shot regional result omits mesh data",
+            (bool?)result["limited"]==true && (int?)result["regions"]?[0]?["points"]==2 &&
+            !result.ToString().Contains("private") && !Ok(new{op="fitScan",lease,ticket=scan}));
         check("closet: only the current owner can revert", !Ok(new{op="release",lease="different"}) &&
             Ok(new{op="refresh",lease}) && Ok(new{op="release",lease}));
         Tick();
         check("closet: manual document rendered again", e.Editable && e.Document.Snapshot()==draft && host.Ipc.Sent.Last()==before);
         e.Stop();
+        check("closet: regional inspection requires an active editor",!Ok(new{op="fitScan"}));
         check("closet: closed editor defers rig checks until preview without starting a profile",
             (bool?)Call(new{op="inspect",id,revision=1})["checked"]==false && host.Ipc.Temporary==null);
         lease=Start();
@@ -65,7 +92,12 @@ internal static class ClosetBridgeTests
         e.CheckCloset(Environment.TickCount64+9000);
         check("closet: missing heartbeat releases without a commit", host.Ipc.Temporary==null && !Ok(new{op="commit",lease}));
         lease=Start();
-        check("closet: explicit confirmation records wear only in Forma",Ok(new{op="commit",lease}) &&
+        var unaltered=host.Ipc.Sent.Last();
+        var next=(string?)Call(new{op="previewFit",id,revision=1,lease,fit=new{hips=-10}})["lease"];
+        check("closet: exact preset with temporary fit",next!=null && host.Ipc.Sent.Last()!=unaltered &&
+            !Ok(new{op="refresh",lease}));
+        check("closet: explicit confirmation records wear only in Forma",Ok(new{op="commit",lease=next}) &&
+            host.Ipc.Sent.Last()==unaltered &&
             e.WornShape()==body && host.Ipc.Json==original && e.ClosetPreview==null);
         check("closet: refuse stale undo and restore original wear on matching revision",
             !Ok(new{op="undo",id,revision=2}) && Ok(new{op="checkUndo",id,revision=1}) &&

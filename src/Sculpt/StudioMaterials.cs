@@ -21,15 +21,27 @@ internal sealed record StudioMaterial(TexImage? Color, TexImage? Index, TexImage
     }
 
     internal bool Sample(Vector2 uv, out Vector3 tint)
+        => Sample(uv,out tint,out _);
+
+    internal bool Sample(Vector2 uv, out Vector3 tint, out float opacity)
     {
         tint = Vector3.One;
+        opacity = 1;
         var normal = Normal != null ? Texel(Normal, uv) : new Vector4(.5f, .5f, 1, 1);
-        if (Hair && normal.W < .35f) return false;
+        if (Hair)
+        {
+            opacity = Math.Clamp((normal.W-.06f)/.88f,0,1);
+            if (opacity <= 0) return false;
+        }
         if (!Hair && !Skin && !Iris && Normal != null && normal.Z < .33f) return false;
         if (Color != null)
         {
             var c = Texel(Color, uv);
-            if (!Skin && !Iris && Normal == null && c.W < .33f) return false;
+            if (!Skin && !Iris && Normal == null)
+            {
+                opacity = c.W;
+                if (opacity < .01f) return false;
+            }
             tint = new(c.X, c.Y, c.Z);
         }
         else if (Hair) tint = new Vector3(.43f, .34f, .32f) * (.66f + normal.Z * .48f);

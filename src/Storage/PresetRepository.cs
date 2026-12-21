@@ -14,6 +14,7 @@ public sealed class SculptShape
     [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
     public string? Feature { get; set; }
     public string Category { get; set; } = "";
+    public List<string> Collections { get; set; } = [];
     public string Tags { get; set; } = "";
     public bool Favorite { get; set; }
     public DateTime SavedUtc { get; set; } = DateTime.UtcNow;
@@ -121,7 +122,7 @@ internal sealed class PresetRepository
             throw new InvalidDataException();
         foreach (var shape in library.Shapes)
         {
-            if (shape.Id == Guid.Empty || shape.Versions == null || shape.Versions.Count > 20 || shape.Name == null || shape.Name.Length > 96 ||
+            if (!CharacterPackage.ValidCollections(shape.Collections) || shape.Id == Guid.Empty || shape.Versions == null || shape.Versions.Count > 20 || shape.Name == null || shape.Name.Length > 96 ||
                 shape.Tags == null || shape.Category == null || shape.Output == null || shape.Document == null || shape.Revision < 1) throw new InvalidDataException();
             if (version == 1)
             {
@@ -194,7 +195,7 @@ internal sealed class PresetRepository
         var name = ShapeCodec.CleanName(shape.Name);
         shape.Name = name;
         for (var i = 2; Data.Shapes.Any(x => x.Name.Equals(shape.Name, StringComparison.OrdinalIgnoreCase)); i++) shape.Name = $"{name} {i}";
-        if (Data.Shapes.Count >= 1000 || Data.Shapes.Any(x => x.Id == shape.Id)) throw new InvalidDataException();
+        if (!CharacterPackage.ValidCollections(shape.Collections) || Data.Shapes.Count >= 1000 || Data.Shapes.Any(x => x.Id == shape.Id)) throw new InvalidDataException();
         Data.Shapes.Insert(0, shape);
         try { Save(); } catch { Data.Shapes.Remove(shape); throw; }
         return shape;

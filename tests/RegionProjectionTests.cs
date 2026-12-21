@@ -21,7 +21,7 @@ internal static class RegionProjectionTests
         {
             var vp = view * Matrix4x4.CreatePerspectiveFieldOfView(fov, size.X / size.Y, .01f, 100);
             var projection = RegionProjection.Create(origin, rotation, scale, vp, viewport, size)!.Value;
-            bool matches = true;
+            bool matches = true, rays = true;
             for (int i = -10; i <= 10; i++)
             for (int j = -10; j <= 10; j++)
             {
@@ -29,8 +29,14 @@ internal static class RegionProjectionTests
                 var clip = Vector4.Transform(new Vector4(World(model), 1f), vp);
                 var expected = viewport + new Vector2(.5f * size.X * (1f + clip.X / clip.W), .5f * size.Y * (1f - clip.Y / clip.W));
                 matches &= projection.Agrees(model, expected);
+                if (projection.SightLine(expected - viewport) is { } ray)
+                    rays &= Vector3.Distance(World(ray.Origin),eye)<.0002f &&
+                        Vector3.Dot(Vector3.Normalize(model-ray.Origin),ray.Direction)>.999999f;
+                else if(expected.X>=viewport.X && expected.Y>=viewport.Y &&
+                    expected.X<viewport.X+size.X && expected.Y<viewport.Y+size.Y)rays=false;
             }
             check($"projection: offset viewport, posed feature and zoom FoV {fov}", matches);
+            check($"GPose: camera-independent rays through projected features at FoV {fov}",rays);
             check($"projection: depth gradient preserves nonuniform scale at FoV {fov}",
                 Vector3.Distance(projection.Direction, expectedDepth) < .00001f);
         }
@@ -40,6 +46,9 @@ internal static class RegionProjectionTests
             Vector3.One, m, viewport, size);
         var front = Capture(perspective)!.Value;
         var centre = -Vector3.UnitZ;
+        check("GPose: reject bad positions and support reversed depth",
+            front.SightLine(new(float.NaN,2))==null && front.SightLine(size)==null &&
+            Capture(perspective with {M33=0,M43=.1f})?.SightLine(size/2)?.Direction==centre);
         check("projection: absolute centre and mismatch fallback",
             front.Agrees(centre, viewport + size / 2) && !front.Agrees(centre, viewport + size / 2 + Vector2.UnitX) &&
             !front.Agrees(centre, new(float.NaN, 0)));

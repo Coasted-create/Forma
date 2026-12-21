@@ -134,6 +134,9 @@ public sealed partial class SculptWindow
             StudioPose.Forward => Loc.T("Arms forward"),
             StudioPose.Raised => Loc.T("Raised arms"),
             StudioPose.Hips => Loc.T("Bent elbows"),
+            StudioPose.Stride => Loc.T("Mid-stride"),
+            StudioPose.Seated => Loc.T("Seated"),
+            StudioPose.Crouch => Loc.T("Crouching"),
             _ => Loc.T("Live pose")
         };
         float right = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
@@ -151,13 +154,24 @@ public sealed partial class SculptWindow
             }
             finally { ImGui.EndCombo(); }
         }
-        Tip(Loc.T("Only the arm pose changes in this preview. Your in-game animation stays active."));
+        Tip(Loc.T("Pose previews affect only this window. Your in-game animation stays active."));
         ImGui.SameLine(0, gap);
         if (ImGui.Button(Loc.T("Light"))) ImGui.OpenPopup("##bodyLight");
         if (ImGui.BeginPopup("##bodyLight"))
         {
             try
             {
+                void Preset(string label, StudioLighting light, float rim, float warmth, StudioBackdrop sky)
+                {
+                    if (ImGui.Button(label))
+                        (_studioLight, _studioRim, _studioWarmth, _backdrop) = (light, rim, warmth, sky);
+                }
+                Preset(Loc.T("Golden hour"), new(-45, 16, 44, 26), 42, .8f, StudioBackdrop.Dawn);
+                ImGui.SameLine();
+                Preset(Loc.T("Moonlight"), new(46, 38, 28, 12), 72, -.7f, StudioBackdrop.Midnight);
+                ImGui.SameLine();
+                Preset(Loc.T("Catalogue"), new(-16, 14, 62, 48), 20, 0, StudioBackdrop.Mist);
+                ImGui.Separator();
                 _studioLight = DrawStudioLighting(s, _studioLight);
                 ImGui.SetNextItemWidth(168 * s);
                 ImGui.SliderFloat(Loc.T("Rim light"), ref _studioRim, 0, 110, "%.0f", ImGuiSliderFlags.AlwaysClamp);

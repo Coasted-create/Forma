@@ -259,8 +259,10 @@ public sealed partial class SculptWindow
         var live = Sculptor.Local;
         var ready = _plugin.GameCompatible && live != null && Sculptor.Available && !Sculptor.CleanupPending;
         if (!_plugin.GameCompatible) Wrapped(Theme.Bad, Loc.F("Game or client structures changed. This build requires {0}.", LiveEditorEnvironment.GameVersion));
-        else if (live == null) Wrapped(Theme.Warn, Loc.T("Enter the world with your own character first. GPose and transitions are excluded."));
+        else if (live == null) Wrapped(Theme.Warn, Loc.T("Waiting for your own character or a verified GPose copy."));
         else if (!Sculptor.Available) Wrapped(Theme.Warn, Loc.T("Customize+ 2.2.1.3 with IPC 6.4 is required."));
+        if (live is { InPose:true })
+            Wrapped(Theme.Accent, Loc.T("GPose · Editing your copy only. Exiting GPose ends the preview and saves the draft."));
         if (_plugin.OtherSculptors > 0) Wrapped(Theme.Warn, Loc.T("Sculpt+ is loaded. Close its editor and remove any worn shape there before editing."));
         if (_plugin.OtherPoseTools) Wrapped(Theme.Muted, Loc.T("Brio or Ktisis detected. Camera and animation controls start disabled."));
         PairingPanel();
@@ -337,7 +339,7 @@ public sealed partial class SculptWindow
             var pos = ImGui.GetCursorScreenPos();
             ImGui.GetWindowDrawList().AddCircleFilled(pos + new Vector2(4, 8) * s, 3.8f * s, Theme.U32(Theme.Accent));
             ImGui.Indent(15 * s);
-            ImGui.TextColored(Theme.Accent, Sculptor.ChatEnabled ? "F O R M A    /    LIVE + AI" : "F O R M A    /    LIVE");
+            ImGui.TextColored(Theme.Accent, "F O R M A    /    " + (Sculptor.Actor is { InPose:true } ? "GPOSE" : "LIVE") + (Sculptor.ChatEnabled ? " + AI" : ""));
             if (Sculptor.Views is { } views)
             {
                 ImGui.SameLine();
@@ -524,6 +526,6 @@ public sealed partial class SculptWindow
     private static string Short(string text, int max) => text.Length <= max ? text : text[..(max - 1)] + "…";
     private static void Credits()
     {
-        Wrapped(Theme.Faint, Loc.T("Forma 2.9 · Based on Sculpt+ by Coasted-create and contributors. Bone names from Customize+. Apache 2.0."));
+        Wrapped(Theme.Faint, Loc.T("Forma 3.6 · Based on Sculpt+ by Coasted-create and contributors. Bone names from Customize+. Apache 2.0."));
     }
 }

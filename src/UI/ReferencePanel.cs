@@ -38,7 +38,19 @@ public sealed partial class SculptWindow
         }
     }
 
-    private readonly ReferencePhoto _example = new(), _currentPhoto = new();
+    private ReferencePhoto _example = new(), _currentPhoto = new(), _otherExample = new(), _otherPhoto = new();
+    private bool _sideMatch;
+    private long _otherRevision;
+
+    private void ChangeView(bool side)
+    {
+        if (_sideMatch == side || _referenceImport != null || _browsingReference) return;
+        _sideMatch = side;
+        (_example, _otherExample) = (_otherExample, _example);
+        (_currentPhoto, _otherPhoto) = (_otherPhoto, _currentPhoto);
+        (_photoRevision, _otherRevision) = (_otherRevision, _photoRevision);
+        _referencePath = _referenceIssue = _referenceInputError = "";
+    }
     private readonly HashSet<string> _omitGuides = new();
     private bool _matching, _bodyMatch;
     private string _referencePath = "", _referenceIssue = "";
@@ -56,6 +68,9 @@ public sealed partial class SculptWindow
         _photoLifetime = null;
         _example.Clear();
         _currentPhoto.Clear();
+        _otherExample.Clear();
+        _otherPhoto.Clear();
+        _sideMatch = false;
         _omitGuides.Clear();
     }
 
@@ -96,6 +111,7 @@ public sealed partial class SculptWindow
     private void DrawReference(float s, CancellationToken token)
     {
         FinishReferenceInput();
+        ImGui.BeginDisabled(_referenceImport != null || _browsingReference);
         var body = _bodyMatch;
         if (ImGui.RadioButton(Loc.T("Face"), !body)) body = false;
         ImGui.SameLine();
@@ -105,9 +121,16 @@ public sealed partial class SculptWindow
             _bodyMatch = body;
             _example.ClearMarks();
             _currentPhoto.Clear();
+            _otherExample.ClearMarks();
+            _otherPhoto.Clear();
             _omitGuides.Clear();
         }
-        var guides = body ? ReferenceFit.Body : ReferenceFit.Face;
+        ImGui.SameLine();
+        if (ImGui.RadioButton(Loc.T("Front"), !_sideMatch)) ChangeView(false);
+        ImGui.SameLine();
+        if (ImGui.RadioButton(Loc.T("Side"), _sideMatch)) ChangeView(true);
+        ImGui.EndDisabled();
+        var guides = ReferenceFit.Guides(body, _sideMatch);
         DrawReferenceInputs(s, token);
         ImGui.BeginDisabled(Sculptor.PreviewPending || _currentPhoto.Load is { IsCompleted: false } ||
             Sculptor.ShowOriginal || Sculptor.Compare != null || Sculptor.Views?.Turning == true);
@@ -140,13 +163,30 @@ public sealed partial class SculptWindow
             return;
         }
         var match = ReferenceFit.Similarity(guides, _example.Points, _currentPhoto.Points);
+        var proposed = ReferenceFit.Suggest(guides, _example.Points, _currentPhoto.Points);
+        if (_otherPhoto.Load?.IsCompletedSuccessfully == true && _otherExample.Load?.IsCompletedSuccessfully == true)
+        {
+            if (_otherRevision != Sculptor.Revision)
+                Wrapped(Theme.Warn, Loc.T("The other view is out of date and will be skipped."));
+            else
+            {
+                var other = ReferenceFit.Guides(body, !_sideMatch);
+                var extra = ReferenceFit.Similarity(other, _otherExample.Points, _otherPhoto.Points);
+                if (extra.Count > 0)
+                {
+                    proposed.AddRange(ReferenceFit.Suggest(other, _otherExample.Points, _otherPhoto.Points));
+                    match = ((match.Score * match.Count + extra.Score * extra.Count) / (match.Count + extra.Count),
+                        match.Count + extra.Count);
+                    Wrapped(Theme.Accent, Loc.T("Includes the marks from the other view."));
+                }
+            }
+        }
         if (match.Count > 0)
         {
             ImGui.ProgressBar(match.Score, new(-1, ImGui.GetFrameHeight()),
                 Loc.F("Proportion match  {0:0}%  ·  {1} spans", match.Score * 100, match.Count));
             Tip(Loc.T("Mean of the shorter divided by the longer normalized span. This measures only your marks."));
         }
-        var proposed = ReferenceFit.Suggest(guides, _example.Points, _currentPhoto.Points);
         if (proposed.Count == 0)
         {
             if (Math.Min(_example.Points.Count, _currentPhoto.Points.Count) < 4)
@@ -154,6 +194,7 @@ public sealed partial class SculptWindow
             else Wrapped(Theme.Muted, Loc.T("No adjustment suggested yet. Check the marks or continue with the next feature."));
             return;
         }
+        Wrapped(Theme.Muted, Loc.T("Uncheck a feature to protect it. Masked features stay locked."));
         var selected = new List<ReferenceChange>();
         foreach (var value in proposed)
         {
@@ -216,6 +257,16 @@ public sealed partial class SculptWindow
             if (!ImGui.IsItemActive()) photo.Drag = -1;
             if (photo.Drag >= 0 && photo.Drag < points.Count && ImGui.IsMouseDragging(ImGuiMouseButton.Left, 1))
                 points[photo.Drag] = Vector2.Clamp(local, Vector2.Zero, size) / scale;
+            if (_sideMatch && !_bodyMatch && points.Count >= 2)
+            {
+                float offset = Math.Abs(points[1].Y - points[0].Y) * .24f;
+                foreach (float x in new[] { points[0].X + offset, points[0].X - offset })
+                {
+                    if (x < 0 || x >= image.Width) continue;
+                    draw.AddLine(start + new Vector2(x,points[0].Y) * scale, start + new Vector2(x,points[1].Y) * scale,
+                        Theme.U32(Theme.Muted), s);
+                }
+            }
             for (int i = 0; i < points.Count; ++i)
             {
                 var at = start + points[i] * scale;
@@ -231,7 +282,7 @@ public sealed partial class SculptWindow
         ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + box.X);
         var label = photo.Load == null ? (id == "A" ? Loc.T("Reference photo") : Loc.T("Current character"))
             : !photo.Load.IsCompleted ? Loc.T("Loading…") : !photo.Load.IsCompletedSuccessfully ? Loc.T("Image unavailable. Check the file or framing.")
-            : points.Count < guides.Length * 2 ? $"{points.Count / 2 + 1}/{guides.Length}  ·  " + ReferencePrompt(_bodyMatch, points.Count) : Loc.T("Complete");
+            : points.Count < guides.Length * 2 ? $"{points.Count / 2 + 1}/{guides.Length}  ·  " + (_sideMatch ? ProfilePrompt(_bodyMatch, points.Count) : ReferencePrompt(_bodyMatch, points.Count)) : Loc.T("Complete");
         ImGui.TextColored(photo.Load?.IsCompletedSuccessfully == true && points.Count < guides.Length * 2 ? Theme.Accent : Theme.Text, label);
         DetectButtons(photo);
         ImGui.PopTextWrapPos();

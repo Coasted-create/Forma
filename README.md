@@ -1,4 +1,4 @@
-# Forma 2.9.0 · Development build
+# Forma 3.6.0 · Development build
 
 ## Install via Dalamud
 
@@ -16,9 +16,25 @@ This development build targets Dalamud API 15, game version `2026.11.25.0000.000
 
 In-game validation is pending. Read the [quick in-game checklist](docs/IN_GAME_TEST.md) before you start.
 
-## What changed in 2.9
+## What's new in 3.6
 
-This release brings the 2.4–2.9 work together. Existing drafts and preset versions stay in their own library. For a first session, open `/forma` and select **Start with a guided tour**. In the editor, **Guide** opens the same tasks and **?** explains the current section. Short windows use two menus for the mode and section.
+Start with **Designer → Create three designs**. Try “soft, elegant, slightly narrower nose” and enter “eyes and lips” in the protected features field. Check the proposed controls, set the intensity and create the alternatives. Select each design and use **Capture** from the same angle to compare them. Refine the chosen design or undo the change.
+
+| Milestone | What you can do |
+| --- | --- |
+| 3.0 · GPose | Enter GPose first, then open `/forma`. Start when Forma recognizes your own copy. Freeze it if needed. Switching to GPose or leaving it ends the old preview. Reopen the draft in the new context. |
+| 3.1 · Face Studio | Try diffuse textures, use **Face controls** for eyes, nose and lips, and test Smile, Blink, Surprise or Pout on a copy. |
+| 3.2 · Reference | Combine front and side measurements. Drag the estimated points to correct them, uncheck protected features and adjust **Strength** before trying a new layer. |
+| 3.3 · Body Studio | Review clothing and hair with local material colors, opacity, lighting and poses such as Stride, Seated and Crouch. |
+| 3.4 · Smart sculpting | Turn on **Follow muscle groups** for connected edits. In natural mode use **Protect joints** to limit motion by joint spacing and keep paired pulls balanced. |
+| 3.5 · Designer | Turn English or German descriptions into three editable versions using local style and feature keywords. Use Codex or Claude for free-form interpretation. |
+| 3.6 · Presets | Organize profiles in **Collections**, compare revisions in **Visual timeline** and copy a character package with optional history. Use **Paste a shape** to import a separate profile. |
+
+A character package contains the Forma shape, layers, names and tags, including collection names. Check these before sharing. Pictures, local IDs and installed mod files stay out. An outfit code is separate. The timeline shows scale bars when no picture was saved.
+
+## Getting started
+
+Existing drafts and preset versions stay in their own library. For a first session, open `/forma` and select **Start with a guided tour**. In the editor, **Guide** opens the same tasks and **?** explains the current section. Short windows use two menus for the mode and section.
 
 | Goal | Where to start |
 | --- | --- |
@@ -36,11 +52,17 @@ This release brings the 2.4–2.9 work together. Existing drafts and preset vers
 4. Only confirm **Keep** when you want the active Penumbra collection and Glamourer equipment changed and the preset remembered for this character. If Forma is open, it returns to your draft first and wears the saved shape when you close the editor. Undo in Closet checks the same character, collection and shape revision.
 5. For a combined chat, open `/formacloset setup` and prepare a fresh Closet client project. Enable the matching view or edit permissions in Forma and in Closet. [See the combined workflow](https://github.com/Coasted-create/FormaCloset/blob/main/docs/STYLIST.md). End the linked try-on before asking for edits to the underlying draft.
 
+For a small clothing adjustment, also enable **Allow temporary outfit fit adjustments**. In Closet 2.8, open **Temporary outfit fit** and apply a change to the look. These offsets are temporary. Keep the editor open for live mesh inspection. Closet can also run its own pose checks without Forma. Linked try-ons require normal gameplay outside GPose.
+
 ## Reference images
 
 Open **Reference → Match a reference**. Select **Browse files**, drag a single JPG or PNG from Explorer onto the left pane, or copy a picture and click **Paste image**. **Ctrl+V** works while this window has focus. You can also paste a local path and press Enter. Files may be up to 16 MB. A screenshot from **Win+Shift+S** works directly from the clipboard.
 
 For a nose comparison, start with two straight-on views. Click **Capture current view** for your character. In each picture click the two pupil centres, then the outer edges of the nostrils. The eye spacing sets the scale. Review the nose-width suggestion, choose a strength and press **Try on a new layer**. No adjustment is applied until you choose it. See **How it works** for the body workflow.
+
+For a second angle, switch to **Side**, load a profile photo and capture the matching view of your character. **Find outline** works best with one subject against a plain backdrop. Mark the nose bridge and underside of the chin for a side portrait, or the crown and sole for body measurements. You can measure either view independently. After an edit, capture a new view before comparing again.
+
+The estimates use local image contrast and silhouette analysis. The percentage measures agreement between the spans you marked. Clothing, hair and perspective can all change the result. Reference pictures stay in memory and are excluded from chat.
 
 ## Inspect body parts
 
@@ -63,7 +85,7 @@ Keep the existing Dalamud path when updating a development copy. After a reload,
 
 ## Quick start · Codex, Claude Code and Claude Desktop
 
-1. Extract **Forma-2.9.0-dev.zip** in full. Enable Customize+ 2.2.1.3 and add the exact path to `Forma.dll` to Dalamud’s development plugin paths. Keep only one copy active. The assistant uses PowerShell 7 and a local app under the same Windows account.
+1. Extract **Forma-3.6.0-dev.zip** in full. Enable Customize+ 2.2.1.3 and add the exact path to `Forma.dll` to Dalamud’s development plugin paths. Keep only one copy active. The assistant uses PowerShell 7 and a local app under the same Windows account.
 2. In the normal game world, open `/forma`, choose **Start live editing** or **Restore draft**, then click **AI** on the toolbar or **Settings → AI Assistant setup**. Choose your app. Enable **Assistant · automatic previews this session** for edits. Face, full body and automatic camera access are optional. Forma checks the local connection automatically.
 3. Use the button for your app. Review any project trust and Forma MCP approval prompts yourself.
 
@@ -115,7 +137,7 @@ Choose **Direct → Anatomy → Whole face**. Hover over the nose bridge, cheek,
 
 ## Face Studio and camera
 
-**Studio → Open face studio** displays a rotatable clay model of your head. Under **Light**, choose soft, side or overhead lighting. Adjust direction, elevation, fill and background separately. Lighting affects only the studio. Dragging the skin edits the live character preview. **Fit** recenters the head at the same angle.
+**Studio → Open face studio** displays a rotatable head. **Textures** uses supported local diffuse maps with a clay fallback. **Face controls → Test expression** affects only the studio copy. Under **Light**, choose soft, side or overhead lighting. Adjust direction, elevation, fill and background separately. Lighting affects only the studio. Dragging the skin edits the live character preview. **Fit** recenters the head at the same angle.
 
 **Camera → Frame face** points the game camera at the face. Right-click to preserve the viewing angle. **Save view** and **Recall** store and retrieve a view for this session. **Normal camera** restores the original view and clears the saved one.
 
@@ -125,7 +147,7 @@ Keep the existing Dalamud path. Stop any preview with `/forma stop`. Back up the
 
 ## Manual installation and first steps
 
-1. Extract the entire `Forma-2.9.0-dev.zip` archive. Keep `Forma.dll` and `Forma.json` together.
+1. Extract the entire `Forma-3.6.0-dev.zip` archive. Keep `Forma.dll` and `Forma.json` together.
 2. In Dalamud's experimental settings, register the **exact path to Forma.dll** once under development plugin paths. Enable only one version. Avoid using the source directory as a search path because it also contains test builds.
 3. Log in to the normal game world with Customize+ enabled. Close other previews and the Customize+ template editor. Forma leaves any detected third-party preview untouched.
 4. Open `/forma` and select **Start live editing**. Move the window beside your character. In **Sliders**, try a small hip adjustment and hold `Alt` to compare. Switch to **Direct**, hover over the nose and drag slightly while holding `Ctrl`.
@@ -190,7 +212,8 @@ Under `%APPDATA%\XIVLauncher\pluginConfigs`, `Forma.json` stores preferences. `F
 - Windows x64, Dalamud API 15, .NET 10 and Customize+ 2.2.1.3 with IPC 6.4. This build targets client `2026.11.25.0000.0000` and matching local libraries. Updates may require revalidation.
 - With Brio or Ktisis present, camera and animation controls stay locked until you explicitly enable them for the session with other tools inactive.
 - Editing uses the existing skeleton. Without usable mesh weights or a matching rest pose, Forma falls back to anatomical points. Check the footer and **Compatibility and performance**. Unusual mods, clothing and transparent surfaces can affect picking.
-- Live editing supports only your own character outside GPose. Face Studio uses clay. Body Studio also supports local diffuse textures when available. Body Studio arm poses leave the in-game character unchanged.
+- GPose support is experimental. Forma requires a verified local copy and compatible Customize+ preview. It never follows the selected target. It restores camera settings that it took control of. Independent GPose and freecam views stay under their own controls.
+- Both studios approximate the game materials. Transparent hair, dyes, lighting and mod shaders can differ in game. Pose and expression tests change only the studio model.
 - Customize+ has no atomic preview reservation. Use only one editor writing to a character at a time. See [architecture](docs/ARCHITEKTUR.md).
 - Read the [game publisher's guidance on third-party tools](https://na.finalfantasyxiv.com/lodestone/topics/detail/36c4d699763603fadd2e61482b0c5d56cb2e4547) before use.
 

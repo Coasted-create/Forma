@@ -99,6 +99,17 @@ internal static class StudioWorkflowTests
         var crossed = IntersectionReview.Scan([body,hair,far], default);
         check("review: finds non-coplanar crossings, excludes separated surfaces", crossed.Pairs.Single() == new ContactPair("body","hair",1));
         check("review: coplanar contact is not clipping", IntersectionReview.Scan([body,body], default).Pairs.Length == 0);
+        var gear=Triangle("body",hair.Now[0],hair.Now[1],hair.Now[2]);
+        gear.Slot=1;
+        body.Slots=1;
+        body.BoneIndices=[0,0,0];body.Weights=[1,1,1];
+        foreach(var (bone,area) in new[]{("j_mune_l","chest"),("j_kosi","hips"),("j_sebo_a","waist"),
+            ("j_asi_a_r","thighs"),("n_sippo_a","tail")})
+        {
+            body.BoneNames=[bone];
+            var contact=IntersectionReview.Scan([body,gear,hair],default);
+            check("review: slot and dominant skin region "+area,contact.Regions.Single()==new ContactRegion(area,1,1));
+        }
         var plane = Triangle("body", new(-.2f,.9f,0), new(.2f,.9f,0), new(0,1.1f,.12f));
         var width = ProjectionReview.Measure([plane], e.Live, e.Rest, default).Single(r => r.Region == "hips");
         check("review: four widths from one plane across posed triangles", width.Front == 200 && width.Side == 0 &&

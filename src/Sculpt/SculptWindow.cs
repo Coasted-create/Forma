@@ -51,7 +51,7 @@ public sealed partial class SculptWindow : Window
     private int _pictureIn;
 
     private readonly IEditorViewport _viewport;
-    public SculptWindow(Plugin plugin) : this(plugin, new LiveViewport(plugin.GameGui)) { }
+    public SculptWindow(Plugin plugin) : this(plugin, new LiveViewport(plugin.GameGui,()=>plugin.Sculptor.Actor is { InPose:true })) { }
     internal SculptWindow(Plugin plugin, IEditorViewport viewport)
         : base("Forma###FormaMain", ImGuiWindowFlags.NoCollapse)
     {
@@ -85,7 +85,6 @@ public sealed partial class SculptWindow : Window
     private bool _small;
     private Vector2 _fullSize;
     private bool _restoreSize;
-    private bool _titleSpacing;
 
     private void ToggleSmall()
     {
@@ -100,16 +99,15 @@ public sealed partial class SculptWindow : Window
         SizeConstraints = _small ? null : FullConstraints;
         Theme.SetAccent(Config.Accent);
         _plugin.Theme.Push();
+        // The title buttons are drawn after Draw but before End. Set their spacing
+        // before Begin so the ImGui stack has the same depth at both boundaries.
+        var style = ImGui.GetStyle();
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemInnerSpacing, new Vector2(style.FramePadding.X + 8f * Theme.S, style.ItemInnerSpacing.Y));
     }
 
     public override void PostDraw()
     {
-        if (_titleSpacing)
-        {
-            ImGui.PopStyleVar();
-            _titleSpacing = false;
-        }
-
+        ImGui.PopStyleVar();
         _plugin.Theme.Pop();
     }
 
@@ -167,6 +165,9 @@ public sealed partial class SculptWindow : Window
         ClearReview();
         ClearReference();
         ClearComparison();
+        ClearDesignCards();
+        _timelineScales.Clear();
+        _localPrompt=_localAvoid=_collection=_collectionName="";
         _briefName = "";
         _bench?.Clear();
         _skin.Clear();
@@ -189,14 +190,10 @@ public sealed partial class SculptWindow : Window
             _fullSize = ImGui.GetWindowSize();
 
         var start = System.Diagnostics.Stopwatch.GetTimestamp();
-        DrawContent();
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemInnerSpacing, new Vector2(8, 6) * Theme.S);
+        try { DrawContent(); }
+        finally { ImGui.PopStyleVar(); }
         _drawMs = .9 * _drawMs + .1 * System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-
-        // Dalamud draws the title bar buttons after this, and places them by the spacing in force then. With this look's
-        // wide padding they would sit on top of the close button; more spacing moves them clear of it and of each other.
-        var style = ImGui.GetStyle();
-        ImGui.PushStyleVar(ImGuiStyleVar.ItemInnerSpacing, new Vector2(style.FramePadding.X + 8f * Theme.S, style.ItemInnerSpacing.Y));
-        _titleSpacing = true;
     }
 
 }

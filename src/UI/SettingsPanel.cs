@@ -67,10 +67,27 @@ public sealed partial class SculptWindow
         {
             CommonSettings();
             SymmetryPanel();
+            var brush = Modes.Has(Tools.Brush);
+            if (brush || Modes.Has(Tools.Smart) && Prefs.Smart)
+            {
+                if (!brush || Prefs.Reach == BrushReach.Connected)
+                {
+                    Check(Loc.T("Follow muscle groups"), Prefs.MuscleGroups, v => Prefs.MuscleGroups = v);
+                    Tip(Loc.T("Blend into nearby muscles on the same side. Masks and group filters still apply."));
+                    if (brush && Prefs.MuscleGroups)
+                        Number(Loc.T("Neighbors"), Prefs.Spread * 100, 0, 100, "%.0f %%", v => Prefs.Spread = v / 100);
+                }
+                if (Config.Natural)
+                {
+                    Check(Loc.T("Protect joints"), Prefs.ProtectJoints, v => Prefs.ProtectJoints = v);
+                    Tip(Loc.T("Limit pulls by joint spacing. Symmetric pulls stop together."));
+                }
+            }
             Check(Loc.T("Dots sit on the skin they move"), Config.SkinDots, v => Config.SkinDots = v);
             Check(Loc.T("Hide face dots on the far side"), Config.HideFarSide, v => Config.HideFarSide = v);
             Number(Loc.T("Dot size"), Config.DotSize, .5f, 2.5f, "%.1f ×", v => Config.DotSize = v);
             Check(Loc.T("Allow wardrobe IPC to wear saved shapes"), Config.AllowWardrobe, v => Config.AllowWardrobe = v);
+            if(Config.AllowWardrobe)Check(Loc.T("Allow temporary outfit fit adjustments"),Config.AllowOutfitFit,v=>Config.AllowOutfitFit=v);
         }
         if (ImGui.CollapsingHeader(Loc.T("Compatibility and performance"), ImGuiTreeNodeFlags.DefaultOpen))
         {

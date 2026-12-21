@@ -231,6 +231,8 @@ public sealed partial class SculptWindow
         Tip(Loc.T("Copies what you changed by hand on the character's left side onto its right side, mirrored. For when \"Both sides together\" was off for a while and the face has gone lopsided."));
         if (ImGui.SmallButton(Loc.T("Make the left side like the right")))
             Sculptor.MirrorSide(false);
+        if (ImGui.SmallButton(Loc.T("Balance pairs"))) Sculptor.BalancePairs();
+        Tip(Loc.T("Average hand edits on this layer. Masked pairs and regions excluded from symmetry are skipped."));
         if (ImGui.SmallButton(Loc.T("A touch of asymmetry")))
             Sculptor.TouchOfAsymmetry();
         Tip(Loc.T("Nudges face parts by a hair, each on one side only (a quarter of a millimetre, a percent in size): real faces are not mirror images. Click again for a little more."));
@@ -291,6 +293,21 @@ public sealed partial class SculptWindow
 
     private void DrawExpressions()
     {
+        if(Sculptor.Actor is { InPose:true })
+        {
+            Wrapped(Theme.Muted,Loc.T("In GPose, test expressions on the Face Studio model. Your in-game expression stays unchanged."));
+            foreach(var expression in Enum.GetValues<StudioExpression>())
+            {
+                if(expression!=StudioExpression.Current && ImGui.GetContentRegionAvail().X>220*Theme.S &&
+                    ImGui.GetItemRectMax().X<ImGui.GetWindowPos().X+ImGui.GetWindowWidth()-135*Theme.S)ImGui.SameLine();
+                if(ImGui.SmallButton(Loc.Name(expression)+"##poseExpr"))
+                {
+                    _benchOpen=true;
+                    _expression=expression;
+                }
+            }
+            return;
+        }
         ImGui.TextColored(Theme.Faint, Loc.T("Plays one of your expressions, so you see the face move. Others near you see it too."));
         var first = true;
         foreach (var (label, command) in new[]

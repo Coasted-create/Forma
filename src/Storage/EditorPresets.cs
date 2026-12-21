@@ -124,7 +124,10 @@ public sealed partial class Sculptor
         if (!Active) return null;
         try
         {
-            var shape = ShapeCodec.Read(code);
+            var shape = code.TrimStart().StartsWith(CharacterPackage.Prefix, StringComparison.Ordinal)
+                ? CharacterPackage.Read(code.Trim()) : ShapeCodec.Read(code);
+            foreach (var version in shape.Versions)
+                ShapeCodec.ValidateBones(Compose(DocumentOf(FeatureLibrary.Older(shape, version))));
             // Validate the actual conversion before making this entry selectable for
             // comparison, blending or wear. A scale of zero has no relative layer.
             var imported = DocumentOf(shape);
@@ -182,7 +185,7 @@ public sealed partial class Sculptor
             _suspendWear = false;
             if (!OpenStore(local)) { _nextRetry = now + 15000; return; }
         }
-        if (_suspendWear) return;
+        if (_suspendWear || local.InPose) return;
         if (_wearing && _lastWorn != Library.Worn) EndWear();
         if (_wearing)
         {

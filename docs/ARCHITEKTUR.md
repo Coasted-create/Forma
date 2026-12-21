@@ -1,4 +1,4 @@
-# Forma 2.9.0 · Architecture and scope
+# Forma 3.6.0 · Architecture and scope
 
 For Body Studio, the shared model loader skips the simplified full-body model in slot 15 before decoding and retains connectors in slots 13 and 14. The original equipment file determines the source skeleton and the wearer determines the target. A background worker fits shared equipment using bone weights and inheritance in `human.pbd`, using the Penumbra-resolved file when available. Picking and shape review use the same calculation. Hiding parts affects only the studio image.
 
@@ -45,8 +45,15 @@ Forma has its own project, assembly, Dalamud identity, command, resources, setti
 | 2.7 | Designer | Named preferences, feedback, authorized relative refinements and in-memory comparisons |
 | 2.8 | Sculpting | Focused bone groups, anatomical selection and smoother strokes |
 | 2.9 | Compatibility | Skeleton diagnostics, model and skin hints, version-aware shape links and compatible copies |
+| 3.0 | Own GPose copy | Index, address, name and world checks, session teardown and camera-independent surface rays |
+| 3.1 | Face Studio | Local diffuse atlas, cutout-aware picking, independent expression previews |
+| 3.2 | Front and side reference matching | Per-view landmarks, normalized spans, revision checks and individually protected features |
+| 3.3 | Body Studio | Opacity sampling, material fallback, poses and lighting presets |
+| 3.4 | Anatomical motion | Joint spacing, connected groups and paired bounds |
+| 3.5 | Character Designer | Bilingual local keyword plans, negative constraints and three alternatives |
+| 3.6 | Character Library | Collections, visual revisions and portable FORMA3 packages without photos |
 
-The current release combines the 2.4–2.9 milestones. Studio poses affect only a skeleton copy. Shape review uses the live pose. A bounded test compares triangle edges across meshes. Cross-sections measure width by height in four projections. Arms and clothing can affect width. Measurements are advisory and trigger no automatic corrections.
+Studio and inspection behavior is shared across modes. Studio poses affect only a skeleton copy. Shape review uses the live pose. A bounded test compares triangle edges across meshes. Cross-sections measure width by height in four projections. Arms and clothing can affect width. Measurements are advisory and trigger no automatic corrections.
 
 ## Optional wardrobe integration
 
@@ -73,7 +80,11 @@ Feature outlines account for occluding facial surfaces from other submodels. The
 
 ## Preview safety
 
-`Plugin.CurrentActor` checks login, game state, local content ID, object address and index 0. Editing cannot start during GPose, character creation, logout, zone changes or detected cutscenes. Identity changes end the session. An explicit wear rule applies only to its character library.
+`Plugin.CurrentActor` checks login, game state, local content ID, object address and index 0. During GPose the actor must additionally be a player copy at object index 201 with a distinct address, the same name and home world, and the original local actor still present. The selected target is never used. Missing or changing identity blocks preview. Character creation, logout, zone changes and detected cutscenes also block entry. Identity changes end the session. An explicit wear rule applies only to its character library. Automatic wear and wardrobe previews pause during GPose.
+
+For GPose picking, the viewport derives a model-space sight line from the view-projection matrix, checks it against Dalamud projection and confirms the hit at the pointer. The independent camera is read only. The normal camera controller restores saved values only for the camera it owns.
+
+Outfit fit adds a final, temporary slider layer, subject to separate consent, the active rig, masks and locked layers. Five named controls accept integer hundredths in the range −25 through 25. A lease ties the overlay to one character and expires after eight seconds without refresh. Keep can remember an explicitly linked preset revision. Fit effects remain outside the character document. Fit inspection uses one-use, short-lived tickets keyed to the lease, editor revision and rig. The reply contains counts by area and equipment slot. Mesh data stays in Forma.
 
 In the reviewed [ProfileManager](https://github.com/Aether-Tools/CustomizePlus/blob/ff7336169bb176e02b46374eccc136e74ae1c2c7/CustomizePlus/Profiles/ProfileManager.cs#L436-L575), `AddTemporaryProfile` replaces a matching temporary profile. `GetActiveProfileByActor` omits temporary profiles. Public queries may also omit the global default. An empty response alone cannot authorize a preview.
 

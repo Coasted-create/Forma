@@ -134,6 +134,10 @@ public sealed partial class SculptWindow
                 Modes.Has(Tools.Smart) && Prefs.Smart, _joinGroup && Prefs.FocusGroup?.Contains(primary.Name) == true ? Prefs.FocusGroup :
                     Modes.Has(Tools.Multi) && _selection.Contains(primary.Name) ? _selection : null,
                 skin: _skin, locked: Sculptor.Locked);
+        bool linked = Modes.Has(Tools.Brush) ? Prefs.Reach == BrushReach.Connected &&
+            Prefs.Brush is not (BrushTool.Mask or BrushTool.Unmask) : Modes.Has(Tools.Smart) && Prefs.Smart;
+        if (linked && Prefs.MuscleGroups)
+            MuscleChains.Join(primary, Sculptor.Live, weights, Sculptor.Locked, Prefs.Spread);
         if ((Modes.Has(Tools.Surface) || Prefs.FocusGroup != null) && weights.Count > 1)
         {
             var filter = new SurfaceFilter(Prefs);
@@ -146,7 +150,7 @@ public sealed partial class SculptWindow
     {
         foreach (var (bone, weight) in SmartSculptService.Unique(weights, Sculptor.Live, Sculptor.Mirrors))
             if (Sculptor.CanChange(bone.Name))
-                Sculptor.MoveModel(bone, Sculptor.Constrain(bone, delta * weight, Prefs, _rootRotation));
+                Sculptor.SculptMove(bone, Sculptor.Constrain(bone, delta * weight, Prefs, _rootRotation), Prefs.ProtectJoints && Modes.Has(Tools.Smart) && Prefs.Smart);
     }
     private void ApplyScale(Dictionary<string, float> weights, Vector3 amount)
     {

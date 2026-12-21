@@ -212,7 +212,7 @@ internal static unsafe class UiTests
                                 _ => AssistantOutcome.Desktop
                             };
                             typeof(SculptWindow).GetField("_assistantLaunch", Private)!.SetValue(window, index == 1 ? null :
-                                Task.FromResult(new AssistantLaunch($@"C:\Users\Player\AppData\Local\Forma\Assistant\{app}-2.9.0",
+                                Task.FromResult(new AssistantLaunch($@"C:\Users\Player\AppData\Local\Forma\Assistant\{app}-3.6.0",
                                     outcome, app == AssistantApp.ClaudeDesktop ? DesktopInstall.Installed : null)));
                             Frame();
                             ok &= Frame($"{language}-{width}-Assistant-{app}-{index}") > 400;

@@ -29,6 +29,8 @@ public sealed class ModeSettings
     public float Hardness { get; set; } = .35f;
     public float Smoothing { get; set; } = .4f;
     [Newtonsoft.Json.JsonIgnore] internal HashSet<string>? FocusGroup { get; set; }
+    public bool ProtectJoints { get; set; } = true;
+    public bool MuscleGroups { get; set; } = true;
     public bool Smart { get; set; } = true;
     public float Spread { get; set; } = .45f;
     public bool MultiSelect { get; set; }

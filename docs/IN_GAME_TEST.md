@@ -1,8 +1,20 @@
-# Forma 2.9.0-dev · In-game acceptance checklist
+# Forma 3.6.0-dev · In-game acceptance checklist
 
 **In-game validation is pending.** These are test steps for the development build. See the [test report](PRUEFPROTOKOLL.md) for automated checks.
 
-## Release checks for 2.9
+## Release checks for 3.6
+
+Use a disposable draft and keep a copy of the active collection. Record the initial camera, animation speed and Customize+ state. A refusal should leave them unchanged.
+
+1. Enter GPose before starting the editor. Verify your own copy, then change the game target. Try a small edit, hover a lip and an eyelid at two zoom levels, freeze, unfreeze, then leave GPose. Verify the preview ends, your normal character is unchanged and the draft can be reopened. Repeat with camera tools active and check that Forma leaves their camera alone.
+2. Open Face Studio. Compare textures on and off, test all four expressions and drag a feature. Only the drag should affect the game preview. Check Body Studio from both sides with clothing, hair, lighting and all poses.
+3. Match a front and a side photo. Correct automatic points or place them manually. Exclude one area, reduce strength, try a layer, undo and verify stale captures are skipped.
+4. Check paired joint limits and a masked muscle group. Generate three variations with a protected area, capture them, refine one and inspect the others.
+5. Save two revisions of a profile and assign collections. Compare pictures and bars, export with history and import under a separate ID. Verify neither the original nor its photos changed.
+6. Outside GPose, link a Closet look, test temporary fit and start a mesh inspection. Revert, then repeat while revoking permission or closing Closet. Verify original settings and no new Customize+ templates. Use only a disposable look for a deliberate Keep and undo test.
+7. With both assistants off, confirm both plugins still work. With a paired client, test a one-correction limit, a fresh view after the edit, denied stale actions and manual-only Keep.
+
+## Earlier regression checks
 
 1. Open a previous draft. At normal and short window sizes, navigate through Guide, Reference, Studio and Designer. Switch all six modes and confirm that selection, history and camera persist.
 2. Load two different front views. Auto-mark each face, correct the pupils and one edge by hand and review the change in span agreement. Try the suggested layer at low strength. Undo and compare with the original. Check a side view or obscured eyes by hand.
@@ -60,7 +72,7 @@ Use a Miqo’te wearing a shared top. Inspect neck, face, knees and shoes from f
 
 ## AI Assistant with Codex, Claude Code and Claude Desktop
 
-Test each app separately using the extracted `Forma-2.9.0-dev.zip`. Record the automatic local check and each app's first successful request separately.
+Test each app separately using the extracted `Forma-3.6.0-dev.zip`. Record the automatic local check and each app's first successful request separately.
 
 1. Choose **Start live editing** or **Restore draft**. Open **Settings → AI Assistant setup**. All permissions should start off. Selecting an app alone must leave permissions and app settings unchanged.
 2. Enable only **Assistant · automatic previews this session**. Look for **LIVE + AI**. The local check should be clearly identified and create neither an image nor a layer.

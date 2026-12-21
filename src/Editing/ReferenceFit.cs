@@ -23,6 +23,20 @@ internal static class ReferenceFit
         new("thighs", "Width of one thigh", .20f), new("leglength", "Hip joint to ankle", .10f)
     ];
 
+    internal static readonly WidthGuide[] FaceSide =
+    [
+        new("", "Nose bridge to underside of chin", 0), new("noseout", "Nose projection", .075f),
+        new("lipsout", "Lip projection", .065f), new("chinout", "Chin projection", .075f)
+    ];
+    internal static readonly WidthGuide[] BodySide =
+    [
+        new("", "Crown to sole", 0), new("chest", "Chest depth", .17f),
+        new("ribcage", "Lower rib depth", .09f), new("seat", "Seat depth", .14f)
+    ];
+
+    internal static WidthGuide[] Guides(bool body,bool side)
+        => body ? side ? BodySide : Body : side ? FaceSide : Face;
+
     internal static (float Score, int Count) Similarity(WidthGuide[] guides, IReadOnlyList<Vector2> a, IReadOnlyList<Vector2> b)
     {
         int spans = Math.Min(guides.Length, Math.Min(a.Count, b.Count) / 2);
@@ -71,7 +85,7 @@ public sealed partial class Sculptor
     {
         var slider = Array.Find(Sliders, s => s.Key == key);
         if (slider == null || !Live.Keys.Any(slider.Has) || Locked.Any(slider.Has)) return false;
-        return ReferenceFit.Face.Concat(ReferenceFit.Body).Any(g => g.Key == key);
+        return ReferenceFit.Face.Concat(ReferenceFit.Body).Concat(ReferenceFit.FaceSide).Concat(ReferenceFit.BodySide).Any(g => g.Key == key);
     }
 
     internal bool FitReference(IEnumerable<ReferenceChange> changes, float strength, long version)

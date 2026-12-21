@@ -103,7 +103,7 @@ public sealed partial class Sculptor
         if (_closet!=null) { SetNote("End the linked outfit preview in Forma Closet first."); return false; }
         if (_disposed || Provider.Local is not { IsLocal: true } actor)
         {
-            SetNote("Enter the world with your own character first. GPose and transitions are excluded.");
+            SetNote("Waiting for your own character or a verified GPose copy.");
             return false;
         }
         if (!OpenStore(actor)) return false;

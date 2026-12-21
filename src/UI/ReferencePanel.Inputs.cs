@@ -122,13 +122,16 @@ public sealed partial class SculptWindow
             _referenceHelp = !_referenceHelp;
         if (_referenceHelp)
         {
-            Wrapped(Theme.Text, Loc.T("1. Add your reference on the left. Face the camera in-game and capture the same view on the right."));
-            Wrapped(Theme.Text, _bodyMatch
+            Wrapped(Theme.Text, Loc.T("1. Add your reference on the left. Capture the matching angle in-game on the right."));
+            Wrapped(Theme.Text, _sideMatch
+                ? _bodyMatch ? Loc.T("2. Mark the full height, then the back and front of the chest, ribs and hips.")
+                    : Loc.T("2. Mark the bridge and chin. Measure from the guide inside the head to the nose, lips and chin.")
+                : _bodyMatch
                 ? Loc.T("2. On each image, click the top of the head and the sole of a foot. Then click both outer shoulders.")
                 : Loc.T("2. On each image, click both pupil centres. Then click the two outer edges of the nose."));
             Wrapped(Theme.Text, Loc.T("3. Choose the suggested changes, adjust Strength and try them on a new layer. You can undo the result."));
         }
-        Wrapped(Theme.Muted, Loc.T("Use two front views. Follow the click prompts under each picture. Both images stay local."));
+        Wrapped(Theme.Muted, Loc.T("Use matching angles. Marks from Front and Side combine in one layer. Images stay local."));
         bool busy = _referenceImport != null || _browsingReference;
         float gap = ImGui.GetStyle().ItemSpacing.X;
         float width = ImGui.GetContentRegionAvail().X;
@@ -196,7 +199,7 @@ public sealed partial class SculptWindow
         Icons.Draw(draw, centre - Icons.Size(icon) / 2 - new Vector2(0, 27 * s), Theme.U32(Theme.Accent), icon);
         var title = source ? _plugin.DragDrop is { ServiceAvailable: true }
             ? Loc.T("Drop an image here") : Loc.T("Click to browse") : Loc.T("Capture current view");
-        var hint = source ? Loc.T("JPG or PNG · Ctrl+V") : _bodyMatch ? Loc.T("Show head to toe") : Loc.T("Look straight ahead");
+        var hint = source ? Loc.T("JPG or PNG · Ctrl+V") : _sideMatch ? Loc.T("Turn to the side") : _bodyMatch ? Loc.T("Show head to toe") : Loc.T("Look straight ahead");
         void Centre(string text, float y, Vector4 colour)
         {
             var measured = ImGui.CalcTextSize(text);
@@ -206,6 +209,26 @@ public sealed partial class SculptWindow
         Centre(title, 0, Theme.Text);
         Centre(hint, 20, Theme.Muted);
     }
+
+    internal static string ProfilePrompt(bool body, int index) => (body, index) switch
+    {
+        (true, 0 or 1) => ReferencePrompt(true,index),
+        (true, 2) => Loc.T("Click the back at chest height"),
+        (true, 3) => Loc.T("Click the front of the chest"),
+        (true, 4) => Loc.T("Click the back at lower rib height"),
+        (true, 5) => Loc.T("Click the front of the lower ribs"),
+        (true, 6) => Loc.T("Click the back of the hips"),
+        (true, 7) => Loc.T("Click the front of the hips"),
+        (false, 0) => Loc.T("Click the bridge at eye level"),
+        (false, 1) => Loc.T("Click the underside of the chin"),
+        (false, 2) => Loc.T("Click the inner guide at nose height"),
+        (false, 3) => Loc.T("Click the tip of the nose"),
+        (false, 4) => Loc.T("Click the inner guide at lip height"),
+        (false, 5) => Loc.T("Click the front of the lips"),
+        (false, 6) => Loc.T("Click the inner guide at chin height"),
+        (false, 7) => Loc.T("Click the front of the chin"),
+        _ => Loc.T("Complete")
+    };
 
     internal static string ReferencePrompt(bool body, int index) => (body, index) switch
     {

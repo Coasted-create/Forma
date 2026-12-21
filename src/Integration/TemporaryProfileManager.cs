@@ -1,9 +1,17 @@
 namespace Forma;
 
-internal readonly record struct LocalActor(ulong ContentId, nint Address, ushort Index)
+internal readonly record struct LocalActor(ulong ContentId, nint Address, ushort Index, nint Original = 0)
 {
-    internal bool IsLocal => ContentId != 0 && Address != 0 && Index == 0;
+    internal const ushort PoseIndex = 201; // Penumbra.GameData.Enums.ScreenActor.GPosePlayer
+    internal bool InPose => Index == PoseIndex && Original != 0 && Original != Address;
+    internal bool IsLocal => ContentId != 0 && Address != 0 && (Index == 0 && Original == 0 || InPose);
     internal string Key => ContentId.ToString("X16");
+
+    // Never use the GPose target. A party member can be selected at any time.
+    internal LocalActor? BindPose(ushort index, nint address, string name, uint world, string copyName, uint copyWorld)
+        => IsLocal && Index == 0 && index == PoseIndex && address != 0 && Address != address &&
+            !string.IsNullOrWhiteSpace(name) && name == copyName && world is > 0 and < ushort.MaxValue && world == copyWorld
+            ? new(ContentId, address, index, Address) : null;
 }
 
 internal readonly record struct ProfileStatus(Guid? Baseline, Guid? Temporary, bool EditorActive, bool Enabled);

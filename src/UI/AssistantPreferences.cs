@@ -7,7 +7,7 @@ public sealed partial class Sculptor
 {
     internal bool ChooseVariation(EditLayer choice)
     {
-        if (!Active || Paused || ShowOriginal || Compare != null || InGesture || choice.VariantGroup is not { } id ||
+        if (!Active || _closet != null || Paused || ShowOriginal || Compare != null || InGesture || choice.VariantGroup is not { } id ||
             id == Guid.Empty || !Document.Layers.Contains(choice)) return false;
         var options = Document.Layers.Where(x => x.VariantGroup == id).ToArray();
         if (options.Length is < 2 or > 4 || options.Any(x => x.Locked) ||

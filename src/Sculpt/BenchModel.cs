@@ -37,6 +37,7 @@ public sealed class BenchMesh
     internal int Slot = -1;
     internal int MaterialIndex;
     internal float[] Uvs = [];
+    internal Vector2[] AtlasUvs = [];
     public string Kind = "face";                       // "face", "hair", "body" or "extra"
     public Vector3[] Rest = Array.Empty<Vector3>();    // as stored
     public Vector3[] Now = Array.Empty<Vector3>();     // with the pose and the sculpt, head upright
@@ -61,6 +62,8 @@ public static class Bench
         var bench = new BenchMesh
         {
             Kind = kind,
+            MaterialIndex = mesh.MaterialIndex,
+            Uvs = mesh.Uvs,
             Rest = new Vector3[n],
             Now = new Vector3[n],
             Normals = new Vector3[n],
@@ -300,6 +303,8 @@ public sealed class BenchView
     public Vector2[] Screen = Array.Empty<Vector2>();
     public float[] Depth = Array.Empty<float>();
     public uint[] Colour = Array.Empty<uint>();
+    internal FaceAtlas? Atlas;
+    internal Vector2[] TextureUvs = [];
     public int[] Tri = Array.Empty<int>();   // three points each, numbered across all meshes
     public int[] Order = Array.Empty<int>(); // triangles, far to near
     public int TriCount;
@@ -339,6 +344,7 @@ public sealed class BenchView
             Screen = new Vector2[points];
             Depth = new float[points];
             Colour = new uint[points];
+            TextureUvs = new Vector2[points];
         }
 
         if (Tri.Length < corners)
@@ -357,6 +363,11 @@ public sealed class BenchView
         {
             var mesh = meshes[mi];
             _offsets[mi] = at;
+            if (Atlas != null)
+            {
+                if(mesh.AtlasUvs.Length==mesh.Now.Length) mesh.AtlasUvs.CopyTo(TextureUvs,at);
+                else TextureUvs.AsSpan(at,mesh.Now.Length).Fill(Atlas.White);
+            }
             for (var v = 0; v < mesh.Now.Length; ++v)
             {
                 var p = Vector3.Transform(mesh.Now[v] - centre, view);
@@ -398,6 +409,7 @@ public sealed class BenchView
             var mesh = _meshes[mi];
             var at = _offsets[mi];
             var clay = mesh.Kind == "hair" ? new Vector3(0.44f, 0.41f, 0.42f) : new Vector3(0.82f, 0.75f, 0.71f);
+            if (Atlas != null && mesh.AtlasUvs.Length == mesh.Now.Length) clay = Vector3.One;
             int count = Math.Min(mesh.BoneNames.Length, _tints.Length);
             bool any = false;
             for (var b = 0; b < count && HighlightOpacity > 0; ++b)
@@ -475,6 +487,7 @@ public sealed class BenchView
             float wc = (ab.X * ap.Y - ab.Y * ap.X) / area;
             float wa = 1 - wb - wc;
             if (!(wa >= -1e-6f && wb >= -1e-6f && wc >= -1e-6f)) continue;
+            if (Atlas != null && !Atlas.Visible(TextureUvs[a]*wa+TextureUvs[b]*wb+TextureUvs[c]*wc)) continue;
             var mi = _meshes.Count - 1;
             while (mi > 0 && _offsets[mi] > a)
                 mi--;

@@ -15,6 +15,7 @@ public sealed class Workbench
     private readonly Plugin _plugin;
     private Dictionary<string, (Vector3 Position, Quaternion Rotation)> _rest = new();
     private volatile int _loadId;
+    internal FaceAtlas? Atlas { get; private set; }
 
     public Workbench(Plugin plugin)
         => _plugin = plugin;
@@ -55,6 +56,7 @@ public sealed class Workbench
     public void Clear()
     {
         _loadId++;
+        Atlas = null;
         Meshes = new List<BenchMesh>();
         _spots = new Dictionary<string, Vector3>();
         Ready = false;
@@ -66,7 +68,7 @@ public sealed class Workbench
     public void Load(nint address)
     {
         Clear();
-        var live = LiveModels.Read(address, out var problem, false);
+        var live = LiveModels.Read(address, out var problem, true);
         if (live is null)
         {
             Problem = Loc.T("The character's models could not be read.") + " (" + Loc.T(problem) + ")";
@@ -120,6 +122,7 @@ public sealed class Workbench
                             continue;
                         if (Bench.Convert(mesh, kind) is { } bench)
                         {
+                            bench.Slot = model.Slot;
                             meshes.Add(bench);
                             kept++;
                         }
@@ -135,6 +138,16 @@ public sealed class Workbench
                 var fitHung = Bench.FitOf(meshes, hung);
                 var fitPlain = Bench.FitOf(meshes, plain);
                 var rest = fitHung <= fitPlain ? hung : plain;
+
+                FaceAtlas? atlas = null;
+                try
+                {
+                    var materials = StudioMaterials.Load(wanted.Select(w=>w.Model).ToArray(),
+                        path=>_plugin.Data.GetFile(path)?.Data,CancellationToken.None);
+                    if(id!=_loadId)return;
+                    atlas = FaceAtlas.Build(meshes,materials,()=>id!=_loadId);
+                }
+                catch (Exception ex) { _plugin.Log.Warning(ex,"Face studio material fallback."); }
 
                 // A spot on the skin for each bone. One that lies far from its bone is left out: that bone holds a
                 // wide area a little (the head, the neck) and has no one place.
@@ -160,6 +173,7 @@ public sealed class Workbench
                     _rest = rest;
                     _spots = spots;
                     Meshes = meshes;
+                    Atlas = atlas;
                     Fit = MathF.Min(fitHung, fitPlain);
                     Centre = (min + max) / 2;
                     Radius = MathF.Max(0.05f, (max - min).Length() / 2);

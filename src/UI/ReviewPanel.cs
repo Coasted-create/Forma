@@ -4,6 +4,7 @@ namespace Forma;
 
 public sealed partial class SculptWindow
 {
+    private string? _scanTicket,_scanLease;
     private Task<ContactReport>? _scanTask;
     private CancellationTokenSource? _scanCancel;
     private ExpressionSample? _sample;
@@ -15,6 +16,8 @@ public sealed partial class SculptWindow
 
     private void ClearReview()
     {
+        Sculptor.CompleteInspection(_scanTicket,null);
+        _scanTicket=_scanLease=null;
         _scanCancel?.Cancel();
         _scanCancel?.Dispose();
         if (_scanTask != null)
@@ -30,9 +33,11 @@ public sealed partial class SculptWindow
         Sculptor.LastExpression = null;
     }
 
-    private void ScanContacts(SurfacePicker picker)
+    private void ScanContacts(SurfacePicker picker,string? ticket=null)
     {
         if (_scanTask != null) return;
+        _scanTicket=ticket;
+        _scanLease=Sculptor.ClosetToken;
         _scanRevision = Sculptor.Revision;
         _reviewModel = picker;
         _reviewError = null;
@@ -51,9 +56,15 @@ public sealed partial class SculptWindow
 
     private void ReviewTick()
     {
-        if (_reviewModel != null && _reviewModel != _surface.Current?.Picker) { ClearReview(); return; }
+        if (_reviewModel != null && (_reviewModel != _surface.Current?.Picker ||
+            (_scanTask!=null || Sculptor.LastScan!=null) && _scanLease!=Sculptor.ClosetToken))
+        { ClearReview(); return; }
+        if(_scanTask==null && Sculptor.PendingInspection is { } request && _surface.Current is { } source)
+            ScanContacts(source.Picker,request);
         if (_scanTask is { IsCompleted: true } scan)
         {
+            Sculptor.CompleteInspection(_scanTicket,scan.IsCompletedSuccessfully?scan.Result:null);
+            _scanTicket=null;
             if (scan.IsCompletedSuccessfully) Sculptor.LastScan = (_scanRevision, scan.Result);
             else { _ = scan.Exception; _reviewError = Loc.T("The mesh scan could not finish."); }
             _scanTask = null;
@@ -100,6 +111,15 @@ public sealed partial class SculptWindow
         if (Sculptor.LastScan is { } scan && scan.Revision == Sculptor.Revision)
         {
             Wrapped(Theme.Muted, Loc.F("{0} meshes · {1} triangle pairs tested", scan.Result.Meshes, scan.Result.Checks));
+            foreach (var contact in scan.Result.Regions)
+            {
+                string area=contact.Area switch
+                {
+                    "hips"=>Loc.T("Hips"),"waist"=>Loc.T("Waist"),"thighs"=>Loc.T("Thighs"),
+                    "tail"=>Loc.T("Tail"),_=>Loc.T("Chest")
+                };
+                Wrapped(Theme.Warn,Loc.F("{0} · gear slot {1} · {2} crossings",area,contact.Slot+1,contact.Crossings));
+            }
             foreach (var pair in scan.Result.Pairs)
                 ImGui.TextColored(Theme.Warn, $"{PartName(pair.First)} / {PartName(pair.Second)}  ·  {pair.Crossings}");
             if (scan.Result.Limited) Wrapped(Theme.Warn, Loc.T("Partial scan. The processing limit was reached."));

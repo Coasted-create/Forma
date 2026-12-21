@@ -265,12 +265,21 @@ internal sealed class BodyStudioRenderer(SurfacePicker source, Func<Cancellation
                 var color = ca * (1 - u - v) + cb * u + cc * v;
                 if (material != null)
                 {
-                    if (!material.Sample(ta * (1 - u - v) + tb * u + tc * v, out var tint)) continue;
+                    if (!material.Sample(ta * (1 - u - v) + tb * u + tc * v, out var tint, out var opacity)) continue;
+                    // Stable coverage masks avoid drawing solid rectangles around
+                    // hair cards and let geometry behind the strand remain visible.
+                    if (opacity < 1 && opacity <= Coverage(x,y)) continue;
                     color *= tint;
                 }
                 _depth[index] = z;
                 pixels[index] = Pack(color);
             }
         }
+    }
+
+    internal static float Coverage(int x,int y)
+    {
+        ReadOnlySpan<byte> bayer = [0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
+        return (bayer[(y&3)*4+(x&3)]+.5f)/16;
     }
 }

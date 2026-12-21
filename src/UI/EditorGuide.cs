@@ -13,7 +13,7 @@ public sealed partial class SculptWindow
         Panel.History => Loc.T("Review your edits and restore earlier checkpoints. Changed drafts are backed up locally."),
         Panel.Studio => Loc.T("Inspect the whole body or edit the face in a separate window. Studio poses leave your game animation alone."),
         Panel.Camera => Loc.T("Frame your character, save a view or pause motion. Check other camera tools before taking control."),
-        Panel.Reference => Loc.T("Compare proportions from two front views. Review the marks before trying a new layer."),
+        Panel.Reference => Loc.T("Compare front and side proportions. Review the marks before trying a new layer."),
         Panel.Designer => Loc.T("Set the style you want and protect features before asking the assistant for variations."),
         Panel.Settings => Loc.T("Change shortcuts, language and appearance. Check the rig here if a feature is missing."),
         _ => Loc.T("Choose a task to get started. You can return here at any time.")
@@ -71,6 +71,7 @@ public sealed partial class SculptWindow
         if (_showPairing) ImGui.SetScrollHereY(.15f);
         _showPairing=false;
         Check(Loc.T("Allow wardrobe IPC to wear saved shapes"), Config.AllowWardrobe, v => Config.AllowWardrobe = v);
+        if(Config.AllowWardrobe)Check(Loc.T("Allow temporary outfit fit adjustments"),Config.AllowOutfitFit,v=>Config.AllowOutfitFit=v);
         Wrapped(Theme.Muted,Loc.T("Local wardrobe plugins can check model tags and list, preview and wear saved shapes. In Closet, choose a preset on a look, try it on and confirm Keep."));
         Wrapped(Theme.Faint,Loc.T("To use one chat for both plugins, open Closet setup. Enable views or edits in this live editor and grant the same access in Closet."));
         if (_plugin.ClosetLoaded && ImGui.Button(Loc.T("Open Forma Closet setup"))) _plugin.OpenClosetSetup();
@@ -82,7 +83,8 @@ public sealed partial class SculptWindow
         if (Theme.Button(Loc.T("AI Assistant setup"), new(ImGui.GetContentRegionAvail().X, 32 * s), Theme.Kind.Primary))
         { OpenAssistantSetup(); return; }
         PairingPanel();
-        if (Sculptor.ChatEnabled && VariantControls()) return;
+        DesignLab(s);
+        if (VariantControls()) return;
         CompareDesigns(s);
         BriefPanel(s);
         StyleAndProtection();

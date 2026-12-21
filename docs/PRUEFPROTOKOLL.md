@@ -1,6 +1,14 @@
-# Test report · Forma 2.9.0
+# Test report · Forma 3.6.0
 
-**December 20, 2026** · Isolated release build for Windows x64, .NET SDK 10.0.401, Dalamud 15.0.4.3 with API 15, Customize+ 2.2.1.3 and game build `2026.11.25.0000.0000`. This report covers the local validation run for this release. Each build generates `validation.json` with the tested assembly hash and the checks enabled for that run.
+## December 21, 2026
+
+The isolated test run covers own-copy GPose identity and teardown, rays at three fields of view, face materials and expression copies, profile and body landmarks, linked movement bounds, bilingual design requests, negative prompts, collection history and import validation. The wardrobe tests check separate fit permission, ownership, restoration after lease expiry, one-use inspection results and the unchanged saved character. The paired client uses the production plugin assemblies, local pipes and simulated game services.
+
+See `validation.json` in the development archive for the binary hash and the checks enabled on that build. The [in-game checklist](IN_GAME_TEST.md) is still open. Simulated actor identity, cameras and redraws cannot establish behavior inside FFXIV. Studio shading and reference marks require visual review on your model.
+
+## Historical results for 2.9.0
+
+**December 20, 2026** · Isolated release build for Windows x64, .NET SDK 10.0.401, Dalamud 15.0.4.3 with API 15, Customize+ 2.2.1.3 and game build `2026.11.25.0000.0000`. The following results describe that earlier release. Each build generates `validation.json` with the tested assembly hash and the checks enabled for that run.
 
 ## Results
 

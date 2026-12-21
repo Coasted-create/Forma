@@ -1,8 +1,8 @@
-# Forma 2.9.0-dev · Codex, Claude Code and Claude Desktop
+# Forma 3.6.0-dev · Codex, Claude Code and Claude Desktop
 
 ## Quick start
 
-Extract `Forma-2.9.0-dev.zip` and follow the [installation instructions](../README.md#manual-installation-and-first-steps). Install PowerShell 7 and sign in to your chosen app on the same PC under the same Windows account. Forma needs no login credentials.
+Extract `Forma-3.6.0-dev.zip` and follow the [installation instructions](../README.md#manual-installation-and-first-steps). Install PowerShell 7 and sign in to your chosen app on the same PC under the same Windows account. Forma needs no login credentials.
 
 1. Open `/forma`, choose **Start live editing** or **Restore draft**, then open **Settings → AI Assistant setup**.
 2. Select your app and grant only the permissions you want. **Assistant · automatic previews this session** enables editing. **Share face on request** allows images. Full-body views and automatic angles are optional.
@@ -55,7 +55,9 @@ Share only the original ZIP. Workspaces contain machine-specific paths. Each per
 
 **Side by side** can capture two local views manually. **Compare requested assistant views** pins the first matching view and compares it with the most recent view. A change of angle, scope or facial feature starts a new pair. Disconnecting clears the followed pair. Closing the editor clears local images. Nothing can retract results already delivered to a client.
 
-For character and wardrobe work in one chat, use the newly generated **Forma Closet 2.0** project. Open `/formacloset setup`. Grant only the actions needed on each side. The paired client uses `closet_view` for permitted character crops and `closet_designer` for status, controls, previews and undo. A selected outfit can also hold a specific version of a saved shape through `closet_shapes` and `closet_configure`. Shape previews require the wardrobe permission under `/forma closet`. Saving and keeping remain in the plugin UI.
+For character and wardrobe work in one chat, use the newly generated **Forma Closet 2.8** project. Open `/formacloset setup`. Grant only the actions needed on each side. The paired client uses `closet_view` for permitted character crops and `closet_designer` for status, controls, previews and undo. A selected outfit can also hold a specific version of a saved shape through `closet_shapes` and `closet_configure`. Shape previews require the wardrobe permission under `/forma closet`. Saving and keeping remain in the plugin UI.
+
+Run setup again after this update so the generated client knows the new options. For a fit review, start a temporary look in normal play. Grant only the views needed for the request. Ask for front, side and back checks, then a single adjustment and a fresh view. Closet limits live corrections per session, including changes to options and dyes. Set the limit to zero for previews without corrections. A temporary fit needs both wardrobe and outfit-fit permission in Forma, plus the paired edit permissions. The reference matcher, local design generator, saved character packages and Closet lookbook do not send their pictures to the assistant.
 
 ## Refine specific layers
 

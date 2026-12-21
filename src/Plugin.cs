@@ -1,5 +1,6 @@
 // Modified for Forma, based on Sculpt+ by Coasted-create and contributors (Apache-2.0).
 using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.Command;
 using Dalamud.Interface.DragDrop;
 using Dalamud.Interface.Windowing;
@@ -88,6 +89,7 @@ public sealed class Plugin : IDalamudPlugin
         Pictures = new ShapePictures(this);
         Window = new SculptWindow(this);
         _windows.AddWindow(Window);
+        pi.UiBuilder.DisableGposeUiHide = true;
 
         _commandRegistered = _commands.AddHandler(Command, new CommandInfo(OnCommand)
         {
@@ -117,17 +119,25 @@ public sealed class Plugin : IDalamudPlugin
         => _condition[ConditionFlag.BetweenAreas] || _condition[ConditionFlag.BetweenAreas51];
 
     internal bool SameCharacter(LocalActor actor)
-        => actor.IsLocal && _player.ContentId == actor.ContentId && Objects.LocalPlayer?.Address == actor.Address &&
-            Objects.GetObjectAddress(0) == actor.Address;
+        => actor.IsLocal && _player.ContentId == actor.ContentId &&
+            (actor.InPose ? CurrentActor() == actor :
+                Objects.LocalPlayer?.Address == actor.Address && Objects.GetObjectAddress(0) == actor.Address);
 
     internal LocalActor? CurrentActor()
     {
-        if (!GameCompatible || !_client.IsLoggedIn || _client.IsGPosing || Zoning ||
+        if (!GameCompatible || !_client.IsLoggedIn || Zoning ||
             _condition[ConditionFlag.LoggingOut] || _condition[ConditionFlag.CreatingCharacter] ||
             _condition[ConditionFlag.WatchingCutscene] || _condition[ConditionFlag.WatchingCutscene78] ||
             _condition[ConditionFlag.OccupiedInCutSceneEvent] || Objects.LocalPlayer is not { } me) return null;
         var actor = new LocalActor(_player.ContentId, me.Address, me.ObjectIndex);
-        return SameCharacter(actor) ? actor : null;
+        if (actor.Index != 0 || !SameCharacter(actor)) return null;
+        if (!_client.IsGPosing) return actor;
+        // Require an independently validated copy. Never fall back to the world
+        // character while posing, including during creation or exit of GPose.
+        if (Objects.Length <= LocalActor.PoseIndex || Objects[LocalActor.PoseIndex] is not IPlayerCharacter copy ||
+            copy.Address == 0 || Objects.GetObjectAddress(LocalActor.PoseIndex) != copy.Address) return null;
+        return actor.BindPose(copy.ObjectIndex, copy.Address, me.Name.TextValue, me.HomeWorld.RowId,
+            copy.Name.TextValue, copy.HomeWorld.RowId);
     }
 
     public void SaveConfig()

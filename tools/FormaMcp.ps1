@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 $WarningPreference = 'SilentlyContinue'
 $ProgressPreference = 'SilentlyContinue'
 $client = Join-Path $PSScriptRoot 'FormaChat.ps1'
-$serverInfo = @{ name = 'forma'; version = '2.9.0' }
+$serverInfo = @{ name = 'forma'; version = '3.6.0' }
 $capabilities = @{ tools = @{} }
 $modernVersion = '2026-07-28'
 $legacyVersions = @('2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05')

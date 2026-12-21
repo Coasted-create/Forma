@@ -4,7 +4,7 @@ namespace Forma.Tests;
 public sealed class PairedEditor : IDisposable
 {
     private readonly TestEnvironment _world;
-    private readonly Configuration _config = new() { AllowWardrobe=true };
+    private readonly Configuration _config = new() { AllowWardrobe=true, AllowOutfitFit=true };
     private readonly Sculptor _editor;
     private readonly string _profile;
     private long _time=Environment.TickCount64;
