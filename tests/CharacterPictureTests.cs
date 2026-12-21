@@ -54,6 +54,11 @@ internal static class CharacterPictureTests
         Set("Textures", Fake<ITextureProvider>((method, args) =>
         {
             if ((CancellationToken)args[^1]! != token) throw new InvalidOperationException("Lost capture token.");
+            if (method == "CreateFromRawAsync")
+            {
+                var spec = (RawImageSpecification)args[0]!;
+                return Task.FromResult(Texture(spec.Width, spec.Height));
+            }
             if (method == "CreateFromImGuiViewportAsync")
             {
                 var options = (ImGuiViewportTextureArgs)args[0]!;
@@ -74,6 +79,12 @@ internal static class CharacterPictureTests
         Set("Readback", Fake<ITextureReadbackProvider>((method, args) =>
         {
             if (method == "GetSupportedImageEncoderInfos") return new[] { encoder };
+            if (method == "GetRawImageAsync")
+            {
+                var resize = (TextureModificationArgs)args[1]!;
+                var spec = RawImageSpecification.Rgba32(resize.NewWidth, resize.NewHeight);
+                return Task.FromResult((spec, new byte[spec.Pitch * spec.Height]));
+            }
             if (method != "SaveToStreamAsync" || args[2] is not MemoryStream stream ||
                 (Guid)args[1]! != jpeg || args[4] is not true || args[5] is not true || (CancellationToken)args[6]! != token)
                 throw new InvalidOperationException(method);
@@ -101,7 +112,12 @@ internal static class CharacterPictureTests
             Fails<InvalidDataException>(crop with { Uv0 = default, Uv1 = Vector2.One }) &&
             Fails<InvalidDataException>(crop with { Uv0 = default, Uv1 = new(.8f, .6f) }) && shots == 0);
         check("picture: one pre-ImGui crop, preserve aspect and downsample again above byte budget",
-            Capture(crop).Length == 180000 && shots == 1 && sizes.SequenceEqual([(512, 1024), (384, 768)]) && Released());
+            Capture(crop).Length == 180000 && shots == 1 && sizes.SequenceEqual([(768, 1536), (576, 1152)]) && Released());
+        byte[] dark = [40,40,40,255,20,20,20,255,0,0,0,255,255,255,255,255];
+        check("picture: shadow lift preserves black, white and alpha", CharacterPicture.Expose(dark,4,1,16) &&
+            dark[0] > 70 && dark[1] == dark[0] && dark[3] == 255 && dark[12] == 255 && dark[8] == 0);
+        byte[] light = [150,155,160,255];
+        check("picture: well-lit crops unchanged", !CharacterPicture.Expose(light,1,1,4) && light[0] == 150);
         width = 2048;
         height = 4096;
         check("picture: never encode an unexpected full viewport", Fails<InvalidDataException>(crop) && sizes.Count == 2 && Released());

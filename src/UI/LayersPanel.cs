@@ -70,6 +70,19 @@ public sealed partial class SculptWindow
         ImGui.TextColored(Theme.Faint, Loc.T("Customize+ base profile"));
         Icons.Section(Loc.T("Active layer"));
         current = doc.Current;
+        if (AdaptiveFace.HasSliders(current))
+        {
+            bool adaptive = current.FaceWeightsV1 != null;
+            ImGui.BeginDisabled(!Sculptor.Editable || Sculptor.FaceWeights == null);
+            if (ImGui.SmallButton(adaptive ? Loc.T("Recalibrate face") : Loc.T("Upgrade to adaptive face")))
+            {
+                if (Sculptor.AdaptCurrentFace()) return;
+                _message = Loc.T("No safe change. Check masks, strength and mesh weights.");
+            }
+            ImGui.EndDisabled();
+            Tip(Loc.T("Use this face mesh to adjust slider movement and scale. Undo restores the previous response."));
+            if (Sculptor.FaceWeights == null) Wrapped(Theme.Muted, Loc.T("Waiting for face mesh weights."));
+        }
         if (Sculptor.IsAssistantLayer(current) && !Sculptor.AssistantManaged(current))
         {
             ImGui.BeginDisabled(current.Locked);

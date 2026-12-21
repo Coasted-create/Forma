@@ -1,6 +1,7 @@
 using System.IO.Pipes;
 using System.Diagnostics;
 using System.Text;
+using System.Numerics;
 using Forma;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -9,6 +10,32 @@ internal static class ChatPreviewTests
 {
     internal static void Run(Action<string, bool> check, string root, string[] args)
     {
+        const string lip = "j_f_ulip_01_l";
+        var rig = new Dictionary<string, LiveBone>
+        {
+            ["j_kao"] = new("j_kao", default, default, Quaternion.Identity),
+            [lip] = new(lip, default, new(0, .1f, 0), Quaternion.Identity)
+        };
+        var wanted = new JObject();
+        new TransformValue(new(.001f,0,0), default, new(1.13f)).Write(wanted, lip);
+        var probe = new FaceReadback(rig, new(), wanted);
+        var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, 1);
+        var origin = new Vector3(.3f,1.3f,.04f);
+        rig["j_kao"] = rig["j_kao"] with { Model = origin, ModelRotation = rotation };
+        rig[lip] = rig[lip] with { Model = origin + Vector3.Transform(new Vector3(0,.1f,0),rotation),
+            ModelRotation = rotation };
+        probe.Observe(rig);
+        rig[lip] = rig[lip] with { Model = rig[lip].Model + Vector3.Transform(new Vector3(.001f,0,0),rotation),
+            ModelScale = new(1.13f) };
+        probe.Observe(rig);
+        var reading = probe.Report(new Dictionary<string,float>{{lip,.48f}})["bones"]![0]!;
+        check("chat: live readback compensates head motion and reports mesh influence, mm and scale",
+            (float?)reading["observedMm"]![0] == 1 && (float?)reading["requestedMm"]![0] == 1 &&
+            (float?)reading["observedScalePct"]![1] == 13 && (float?)reading["motionMm"] == 1 &&
+            (float?)reading["peakFaceWeight"] == .48f);
+        rig.Remove(lip);
+        probe.Observe(rig);
+        check("chat: missing live bone never reports stale measurements", probe.Report(null)["bones"]![0]!["observedMm"] == null);
         var host = new TestEnvironment(Path.Combine(root, "chat"));
         var config = new Configuration { AssistantStyle = "Soft" };
         using var e = new Sculptor(config, host);

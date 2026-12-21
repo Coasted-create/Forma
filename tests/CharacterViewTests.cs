@@ -211,5 +211,37 @@ internal static class CharacterViewTests
             !Ok(Send(receipt, "image")) && turn!.Stops == 1);
         check("view: all requests leave layers and Customize+ intact",
             original == e.Document.Snapshot() && !e.CanUndo && host.Ipc.Sent.Count == 0);
+        var hud = new Turn();
+        var hidden = new CharacterViews(true, _ => crop, (_, _) => Task.FromResult<byte[]>([255,216,255,255,217]),
+            () => now, turn: _ => new Turn(), hideHud: () => hud);
+        var ticket = new JObject();
+        hidden.Begin("body", "v", ticket, "front");
+        hidden.UpdateTurn(true);
+        hidden.Discard();
+        check("view: interrupted orbit restores HUD once", hud.Stops == 1);
+        now += 2100;
+        hidden.Begin("face", "v", ticket);
+        now += 6000;
+        hidden.Expire();
+        check("view: expired stationary capture restores HUD", hud.Stops == 2);
+        hidden.Begin("body", "v", ticket);
+        check("view: successful capture releases HUD", hidden.Read((string)ticket["ticket"]!, "v", new()) == null &&
+            hud.Stops == 3);
+        int samples = 0;
+        var firstImage = new TaskCompletionSource<byte[]>();
+        var zoom = new CharacterViews(false, _ => framing,
+            (_, _) => ++samples == 1 ? firstImage.Task : Task.FromResult<byte[]>([255,216,255,2,255,217]), () => now,
+            portrait: (_, _) => new Turn());
+        zoom.Begin("face", "v", ticket, "front");
+        for (int i = 0; i < 3; i++) zoom.UpdateTurn(false);
+        var zoomTicket = (string)ticket["ticket"]!;
+        zoom.Read(zoomTicket, "v", new());
+        firstImage.SetResult([255,216,255,1,255,217]);
+        framing = crop with { Uv0 = new(.22f), Uv1 = new(.78f) };
+        var second = new JObject();
+        check("view: stale zoom pixels discarded before one verified replacement",
+            zoom.Read(zoomTicket, "v", second) == null && (bool?)second["pending"] == true &&
+            second["jpeg"] == null && samples == 2 && zoom.Read(zoomTicket, "v", second) == null &&
+            Convert.FromBase64String((string)second["jpeg"]!)[3] == 2);
     }
 }

@@ -57,7 +57,7 @@ internal sealed class ChatPreview(Sculptor editor, bool editAccess = true, Chara
             }
             Refresh();
             bool settled = !editor.InGesture && !editor.Evolving && !editor.Blending && !editor.PreviewPending &&
-                !editor.ShowOriginal && editor.Compare == null;
+                !editor.ShowOriginal && editor.Compare == null && !editor.AwaitingFaceFrames;
             bool ready = editAccess && editor.Editable && settled && views?.Turning != true;
             if (op is "preview" or "undo" or "view" or "image")
             {
@@ -79,6 +79,7 @@ internal sealed class ChatPreview(Sculptor editor, bool editAccess = true, Chara
             if (op is "preview" or "undo")
             {
                 if (!ready) return Error("Finish the current edit or comparison first.");
+                var prior = editor.Compose();
                 if (op == "preview")
                 {
                     if (editor.ApplyAssistant(ParseEdit(root.GetProperty("edit"))) is { } problem) return Error(problem);
@@ -95,6 +96,8 @@ internal sealed class ChatPreview(Sculptor editor, bool editAccess = true, Chara
                     _lastChatStep = null;
                     _undoAt = null;
                 }
+                editor.TrackFaceEdit(prior);
+                settled = false;
                 // The normal framework update sends the temporary preview. A
                 // queued edit is not an acknowledgement from Customize+.
                 ready = false;
@@ -108,13 +111,15 @@ internal sealed class ChatPreview(Sculptor editor, bool editAccess = true, Chara
                 ["faceAngles"] = views?.AllowFaceAngles == true,
                 ["features"] = views?.AllowFeatures == true,
                 ["camera"] = views?.CameraState ?? "off",
-                ["ready"] = ready, ["pending"] = editor.PreviewPending, ["canUndoChat"] = CanUndo,
+                ["ready"] = ready, ["pending"] = editor.PreviewPending || editor.AwaitingFaceFrames,
+                ["awaitingFaceFrames"] = editor.AwaitingFaceFrames, ["canUndoChat"] = CanUndo,
                 ["layers"] = editor.Document.Layers.Count, ["layerLimit"] = LayerDocument.Limit,
                 ["temporary"] = editor.Preview.Owned.HasValue
             };
             if (op == "controls")
             {
                 editor.DescribeAssistantLayers(reply);
+                reply["faceReadback"] = editor.LastFaceEdit?.Report(editor.FaceWeights);
                 reply["compatibility"] = new JObject
                 {
                     ["modelHints"] = new JArray(editor.BodyFamilies), ["sharedSkinHints"] = new JArray(editor.SkinFamilies),
@@ -153,7 +158,7 @@ internal sealed class ChatPreview(Sculptor editor, bool editAccess = true, Chara
     private static AssistantEdit ParseEdit(JsonElement data, bool variant = false)
     {
         if (variant) Fields(data, "title", "sliders", "bones", "strength");
-        else Fields(data, "title", "sliders", "bones", "strength", "layerId", "replace", "choose", "variants", "relative");
+        else Fields(data, "title", "sliders", "bones", "strength", "layerId", "replace", "choose", "variants", "relative", "adaptFace");
         var sliders = new Dictionary<string, float>(StringComparer.Ordinal);
         if (data.TryGetProperty("sliders", out var values))
             foreach (var p in values.EnumerateObject()) sliders.Add(p.Name, p.Value.GetSingle());
@@ -174,7 +179,8 @@ internal sealed class ChatPreview(Sculptor editor, bool editAccess = true, Chara
         var variants = data.TryGetProperty("variants", out var items)
             ? items.EnumerateArray().Select(v => ParseEdit(v, true)).ToArray() : null;
         return new(Text(data, "title"), sliders, bones, id, strength, replace, choose, variants,
-            data.TryGetProperty("relative", out var rel) && rel.GetBoolean());
+            data.TryGetProperty("relative", out var rel) && rel.GetBoolean(),
+            data.TryGetProperty("adaptFace", out var adapt) && adapt.GetBoolean());
     }
 
     private static string Text(JsonElement obj, string key) => obj.GetProperty(key).GetString() ?? throw new InvalidDataException();
@@ -253,6 +259,7 @@ public sealed partial class Sculptor
 
     internal void DisableChat()
     {
+        _faceReadback = null;
         ClearAssistantPermissions();
         _job=null;
         _chatHandler = null;

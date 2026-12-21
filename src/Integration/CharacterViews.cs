@@ -7,7 +7,8 @@ internal sealed class CharacterViews(bool allowBody, Func<bool, CharacterCrop?> 
     Func<CharacterCrop, CancellationToken, Task<byte[]>> capture, Func<long>? clock = null,
     Func<float, IViewTurn?>? turn = null, Func<string>? camera = null,
     Func<string, CharacterCrop?>? detail = null,
-    Func<float, FocusCamera.PortraitGuide, IViewTurn?>? portrait = null)
+    Func<float, FocusCamera.PortraitGuide, IViewTurn?>? portrait = null,
+    Func<IDisposable?>? hideHud = null)
 {
     private sealed record Pending(string Ticket, string Scope, string Revision, long Deadline,
         CancellationTokenSource Cancellation, string? Angle, IViewTurn? Turn, string? Feature,
@@ -15,6 +16,8 @@ internal sealed class CharacterViews(bool allowBody, Func<bool, CharacterCrop?> 
     {
         internal CharacterCrop Crop;
         internal Task<byte[]>? Picture;
+        internal IDisposable? Hud;
+        internal bool Retried;
     }
 
     private const int Lifetime = 5000;
@@ -47,7 +50,8 @@ internal sealed class CharacterViews(bool allowBody, Func<bool, CharacterCrop?> 
         finally
         {
             work.Cancellation.Dispose();
-            work.Turn?.Dispose();
+            try { work.Turn?.Dispose(); }
+            finally { work.Hud?.Dispose(); }
         }
     }
 
@@ -122,7 +126,9 @@ internal sealed class CharacterViews(bool allowBody, Func<bool, CharacterCrop?> 
             _failed = null;
             _nextStart = now + 2000;
             LastRequest = now;
-            if (angle == null) StartPicture(work, crop!.Value);
+            work.Hud = hideHud?.Invoke();
+            if (angle == null && work.Hud == null) StartPicture(work, crop!.Value);
+            else if (angle == null) work.Crop = crop!.Value;
             else reply["angle"] = angle;
             if (feature != null) reply["feature"] = feature;
             reply["ticket"] = work.Ticket;
@@ -177,19 +183,41 @@ internal sealed class CharacterViews(bool allowBody, Func<bool, CharacterCrop?> 
                 catch { Discard(); return "The game view could not be captured."; }
             }
         }
+        if (work.Turn == null && work.Picture == null)
+        {
+            // Wait for a HUD-free render before reading a stationary view.
+            if (Frame(work.Scope, work.Feature) is not { } next || !Matches(work.Crop, next))
+            { Discard(); return "The framing changed. Hold the camera still and try again."; }
+            try { StartPicture(work, next); }
+            catch { Discard(); return "The game view could not be captured."; }
+        }
         if (work.Picture is not { IsCompleted: true })
         {
             reply["pending"] = true;
             return null;
         }
+        bool recapturing = false;
         try
         {
             if (!work.Picture.IsCompletedSuccessfully || work.Cancellation.IsCancellationRequested)
                 return "The game view could not be captured.";
             // A camera or resolution change between request and read could put
             // unrelated game content in the original rectangle.
-            if (Frame(work.Scope, work.Feature) is not { } current || !Matches(work.Crop, current))
+            if (Frame(work.Scope, work.Feature) is not { } current)
                 return "The framing changed. Hold the camera still and try again.";
+            if (!Matches(work.Crop, current))
+            {
+                if (work.Guide == null || work.Retried || current.ViewportId != work.Crop.ViewportId ||
+                    current.ViewportSize != work.Crop.ViewportSize)
+                    return "The framing changed. Hold the camera still and try again.";
+                // Discard the stale pixels. Use only a newly validated face
+                // on the same live turn, then recheck it before delivery.
+                work.Retried = true;
+                StartPicture(work, current);
+                reply["pending"] = true;
+                recapturing = true;
+                return null;
+            }
             byte[] jpeg = work.Picture.Result;
             if (jpeg.Length is < 5 or > 180000 || jpeg[0] != 255 || jpeg[1] != 216 || jpeg[2] != 255 ||
                 jpeg[^2] != 255 || jpeg[^1] != 217) return "The game view was invalid.";
@@ -204,7 +232,7 @@ internal sealed class CharacterViews(bool allowBody, Func<bool, CharacterCrop?> 
             reply["pending"] = false;
             return null;
         }
-        finally { Discard(); }
+        finally { if (!recapturing) Discard(); }
     }
 
     private static bool Matches(CharacterCrop a, CharacterCrop b)

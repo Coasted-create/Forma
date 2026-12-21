@@ -149,6 +149,9 @@ try {
     Assert-FormaRpc ((Invoke-FormaTestTool 'forma_preview' ($guard + @{title='Invalid';relative=$true;sliders=@{nose=0.02}})).isError) 'relative edits require a previous layer'
     $choose = Read-FormaTestText (Invoke-FormaTestTool 'forma_preview' ($guard + $refine + @{choose=$true}))
     Assert-FormaRpc ($choose.edit.choose) 'choose by layer ID'
+    $adapt = Read-FormaTestText (Invoke-FormaTestTool 'forma_preview' ($guard + $refine + @{adaptFace=$true}))
+    Assert-FormaRpc ($adapt.edit.adaptFace -and $adapt.edit.layerId -ceq $refine.layerId) 'calibrate existing facial layer'
+    Assert-FormaRpc ((Invoke-FormaTestTool 'forma_preview' ($guard + $refine + @{adaptFace=$true;strength=.5})).isError) 'reject calibration with unrelated changes'
     $options = @(@{title='One';sliders=@{nose=0.15}}, @{title='Two';sliders=@{nose=0.25}})
     $variants = Read-FormaTestText (Invoke-FormaTestTool 'forma_preview' ($guard + @{title='Alternatives';variants=$options}))
     Assert-FormaRpc ($variants.edit.variants[1].sliders.nose -eq 0.25) 'independent variants preserved'

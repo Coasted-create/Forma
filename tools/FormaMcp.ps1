@@ -50,6 +50,7 @@ $edits = @{
     } }
 }
 $refinement = @{
+    adaptFace = @{ type = 'boolean'; description = 'With explicit user intent, calibrate an existing managed facial layer to the loaded face mesh. Supply only title, layerId and adaptFace=true besides session and revision.' }
     relative = @{ type = 'boolean'; description = 'Add small slider deltas (up to 0.25 each) to an existing managed layer. Requires only title, layerId and sliders besides session and revision.' }
     layerId = @{ type = 'string'; pattern = '^[0-9a-f]{32}$'; description = 'Target an unlocked, managed assistant layer from controls. Patch named values in place. Bone objects replace the whole transform for the named bone.' }
     replace = @{ type = 'boolean'; description = 'Replace all values on layerId. Omitted values are cleared. Requires explicit user intent.' }
@@ -66,7 +67,7 @@ $views = @{
 }
 $tools = @(
     New-FormaTool 'forma_status' 'Check local Forma access, session, revision, viewReady, ready, pending and canUndoChat.' @{}
-    New-FormaTool 'forma_controls' 'Read style, designer feedback and intensity preferences, review, active slider sums, assistant layers, masks, available controls and mirror targets. Requires edit access.' @{}
+    New-FormaTool 'forma_controls' 'Read style, review, slider sums, assistant layers, masks and available controls. faceReadback compares the last MCP facial edit with observed skeleton movement in mm and scale percent. Animation can affect measurements. Requires edit access.' @{}
     New-FormaTool 'forma_preview' 'Create, refine or compare temporary layers. Use absolute layer values for managed layers, incremental changes for new layers. Requires ready. Check pending via forma_status.' ($guard + $edits + $refinement) @('session','revision','title')
     New-FormaTool 'forma_undo' 'Undo the latest unchanged assistant preview only when ready and canUndoChat.' $guard @('session','revision')
     New-FormaTool 'forma_view' 'Request one JPEG game crop when viewReady. Current leaves the camera in place. Automatic angles require camera=forma and angles for body or faceAngles for face. Face supports front, frontleft, frontright, left, right.' ($guard + $views) @('session','revision','scope')
@@ -156,7 +157,10 @@ function Invoke-FormaTool($definition, $arguments) {
                     }
                 }
                 if ([string]::IsNullOrWhiteSpace($fields.title.GetString())) { throw 'Missing title.' }
-                if ($fields.ContainsKey('variants')) {
+                if ($fields.ContainsKey('adaptFace')) {
+                    if (!$fields.adaptFace.GetBoolean() -or !$hasLayer -or $fields.Count -ne 5) { throw 'Invalid calibration.' }
+                }
+                elseif ($fields.ContainsKey('variants')) {
                     if ($fields.Count -ne 4) { throw 'Do not combine variants with other edits.' }
                 }
                 elseif ($choose) {
@@ -165,7 +169,7 @@ function Invoke-FormaTool($definition, $arguments) {
                 elseif (($replace -and (!$hasLayer -or !$hasValues)) -or
                     (!$hasValues -and !($hasLayer -and $fields.ContainsKey('strength')))) { throw 'Missing edit.' }
                 # Only fixed keys and unmodified JSON values enter the existing client.
-                $parts = foreach ($key in 'title', 'sliders', 'bones', 'strength', 'layerId', 'replace', 'choose', 'variants', 'relative') {
+                $parts = foreach ($key in 'title', 'sliders', 'bones', 'strength', 'layerId', 'replace', 'choose', 'variants', 'relative', 'adaptFace') {
                     if ($fields.ContainsKey($key)) { '"' + $key + '":' + $fields[$key].GetRawText() }
                 }
                 $call.EditJson = '{' + ($parts -join ',') + '}'

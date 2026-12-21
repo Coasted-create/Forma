@@ -150,3 +150,13 @@ Each request is one UTF-8 line of up to 16,384 bytes. `title` names the new laye
 | `mirror` | Set `true` to mirror onto the matching counterpart. Defaults to `false`. Editor symmetry stays unchanged. |
 
 An invalid, protected or unavailable control rejects the entire request. Normal combined-result limits and the 32-layer cap still apply.
+
+## Checking live facial changes
+
+New facial slider layers calibrate automatically when face mesh weights are available. Check `adaptiveFace.meshAvailable`, the supported keys in `adaptiveFace.sliders`, and `assistantLayers[].adaptiveFace` through `forma_controls`. To upgrade or recalibrate an existing managed layer with the user's agreement, call `forma_preview` with session, revision, title, layerId and `adaptFace: true` only. The operation retains slider values, changes their response and supports undo. Refresh an older assistant workspace if its tool schema lacks the new option.
+
+After an MCP preview or undo, wait for `pending=false` and `viewReady=true` before requesting a photo. For facial bone changes Forma waits for three fresh pose samples after dispatch. The ready flag indicates that the editor accepts another edit. Neither flag proves a visible pixel change.
+
+`forma_controls.faceReadback` compares the most recent MCP edit with the pose immediately before it. The comparison expires when the rig, document or editing session changes. The requested and observed translations use bone-local XYZ axes in millimetres. Scale changes use percentages. Scaling a lip bone can leave its pivot stationary. The motion and scale variation fields give the largest departures from the latest observation over up to 12 samples. Head translation and rotation are removed. Facial animation and other moving bones can still affect the result. The peak face weight is the maximum influence found in loaded face geometry, when available. It cannot establish how much of the visible surface changed. Reports are capped at 48 changed facial bones.
+
+`review.shape.ControlsChanged` counts calculated differences from the base profile across the entire document. `PairsMeasured` counts mirror comparisons. Neither is a count of verified transformations.

@@ -15,6 +15,8 @@ public sealed class EditLayer
     public float Strength { get; set; } = 1;
     public JObject Hand { get; set; } = new();
     public Dictionary<string, float> Sliders { get; set; } = new(StringComparer.Ordinal);
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public Dictionary<string, float>? FaceWeightsV1 { get; set; }
     // Holds a slider's previous value on protected bones. Unlocking alone must not change the result.
     public Dictionary<string, Dictionary<string, float>> Exclusions { get; set; } = new(StringComparer.Ordinal);
     [JsonIgnore] public bool Editable => Visible && !Locked && Strength > 0;
@@ -23,6 +25,7 @@ public sealed class EditLayer
     {
         Hand = new();
         Sliders.Clear();
+        FaceWeightsV1 = null;
         Exclusions.Clear();
     }
 }
@@ -103,6 +106,10 @@ public sealed class LayerDocument
                 !float.IsFinite(layer.Strength) || layer.Strength is < 0 or > 1 || layer.Hand == null ||
                 layer.Sliders == null || layer.Exclusions == null) throw new InvalidDataException("Invalid layer.");
             ShapeCodec.ValidateBones(layer.Hand, true);
+            if (layer.FaceWeightsV1 is { } weights && (weights.Count is < 1 or > 512 ||
+                weights.Any(p => !p.Key.StartsWith("j_f_", StringComparison.Ordinal) || !ShapeCodec.IsBone(p.Key) ||
+                    !float.IsFinite(p.Value) || p.Value is < .02f or > 1)))
+                throw new InvalidDataException("Invalid face mesh weights.");
             entries += layer.Hand.Count;
             foreach (var (key, value) in layer.Sliders) CheckSlider(key, value);
             foreach (var (key, values) in layer.Exclusions)

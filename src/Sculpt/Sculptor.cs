@@ -223,6 +223,7 @@ public sealed partial class Sculptor : IDisposable
         value = Math.Clamp(value, -2, 2);
         var previous = SliderValue(key);
         if (MathF.Abs(value) < .0001f) value = 0;
+        if (value != 0) PrepareFace(Layer, key);
         var exceptions = Layer.Exclusions.GetValueOrDefault(key) ?? new();
         var side = SliderSide(slider, requested);
         foreach (var name in Live.Keys.Where(slider.Has))
@@ -270,12 +271,27 @@ public sealed partial class Sculptor : IDisposable
             var overall = layer.Sliders.GetValueOrDefault(key);
             var held = layer.Exclusions.GetValueOrDefault(key);
             if (overall == 0 && held == null) continue;
+            var weights = layer.FaceWeightsV1;
+            bool adaptive = weights != null && AdaptiveFace.Supports(key) &&
+                weights.Keys.Any(n => Live.ContainsKey(n) && slider.Has(n));
             foreach (var bone in Live.Values)
             {
-                if (!slider.Has(bone.Name)) continue;
+                if (adaptive ? !slider.Has(bone.Name) || !weights!.ContainsKey(bone.Name)
+                             : !slider.OriginalTarget(bone.Name)) continue;
                 var value = held?.GetValueOrDefault(bone.Name, overall) ?? overall;
                 if (value == 0) continue;
                 var (m, t, s) = Read(result[bone.Name]);
+                if (adaptive)
+                {
+                    float weight = weights![bone.Name];
+                    if (SculptBones.MirrorOf(bone.Name) is { } twin && weights.TryGetValue(twin, out var opposite))
+                        weight = (weight + opposite) * .5f;
+                    var response = AdaptiveFace.Response(slider, bone.Name, weight, SideOf(bone), front);
+                    s *= LocalSize(bone, response.Size * value);
+                    m += ToLocal(bone, response.Move * value);
+                    new TransformValue(m, t, s).Write(result, bone.Name);
+                    continue;
+                }
                 if (slider.Size != Vector3.Zero)
                 {
                     if (key is "armlength" or "leglength" && LimbRuns(bone) is { } limb)

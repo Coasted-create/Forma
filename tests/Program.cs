@@ -243,6 +243,7 @@ try
 ClosetBridgeTests.Run(Check, scratch.FullName);
     StudioWorkflowTests.Run(Check, scratch.FullName);
     ChatPreviewTests.Run(Check, scratch.FullName, args);
+    AdaptiveFaceTests.Run(Check, scratch.FullName);
     AssistantWorkspaceTests.Run(Check, scratch.FullName, args);
     ClaudeDesktopSetupTests.Run(Check, scratch.FullName);
     AssistantMcpFlowTests.Run(Check, scratch.FullName, args);

@@ -15,6 +15,8 @@ public sealed partial class Sculptor
     public sealed record Slider(string Key, string Group, string[] Families, string[] Bones, Vector3 Size, float Outward, Vector3 Move, float Forward = 0)
     {
         public bool Has(string bone)
+            => OriginalTarget(bone) || AdaptiveFace.Extra(Key, bone);
+        internal bool OriginalTarget(string bone)
             => Bones.Contains(bone) || Families.Length > 0 && SculptBones.Info(bone) is { } info && Families.Contains(info.Family);
     }
 

@@ -26,7 +26,7 @@ internal readonly record struct CharacterCrop(uint ViewportId, Vector2 Uv0, Vect
             if (project(centre + radius) is not { } top || project(centre - radius) is not { } bottom ||
                 !float.IsFinite(top.LengthSquared() + bottom.LengthSquared()) || top.Y >= bottom.Y) continue;
             return new((top.Y - viewportPos.Y) / viewportSize.Y, (bottom.Y - viewportPos.Y) / viewportSize.Y,
-                viewportSize.Y, viewportSize.X);
+                viewportSize.Y, viewportSize.X, ((top.X + bottom.X) * .5f - viewportPos.X) / viewportSize.X);
         }
         return null;
     }
@@ -208,7 +208,7 @@ internal readonly record struct CharacterCrop(uint ViewportId, Vector2 Uv0, Vect
             }
             // Leave room for clothing outside the projected arms, including
             // when the camera rolls. This allowance is secondary to anatomy.
-            var clothing = Vector2.Abs(new Vector2(toFeet.Y, -toFeet.X)) * .022f;
+            var clothing = Vector2.Abs(new Vector2(toFeet.Y, -toFeet.X)) * .034f;
             Extend(coreMin - clothing, coreMax + clothing);
         }
 

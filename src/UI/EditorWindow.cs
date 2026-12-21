@@ -90,6 +90,8 @@ public sealed partial class SculptWindow
             Sculptor.RefreshRig();
         }
         Sculptor.Live = bones;
+        Sculptor.FaceWeights = _surface.Current?.FaceWeights;
+        Sculptor.ObserveFaceEdit();
         Sculptor.BodyFamilies = _surface.Current?.BodyFamilies ?? [];
         Sculptor.SkinFamilies = _surface.Current?.SkinFamilies ?? [];
         SkinTick(bones);

@@ -58,8 +58,9 @@ public sealed partial class SculptWindow
                 !_viewport.WorldToScreen((l.World + r.World) * .5f, out var bottom, out _)) return null;
             return new((top.Y - view.Pos.Y) / view.Size.Y, (bottom.Y - view.Pos.Y) / view.Size.Y, view.Size.Y);
         }
+        CharacterCrop? Bounds() => FrameCharacter(portrait == null, portrait?.Feature);
         return _plugin.Camera.Inspect(MathF.Atan2(target.X, target.Z), Direction, Enabled, Measure,
-            () => FrameCharacter(portrait == null, portrait?.Feature).HasValue, portrait);
+            () => Bounds().HasValue, portrait, Bounds);
     }
 
     private CharacterCrop? FrameCharacter(bool body, string? feature = null)
@@ -105,7 +106,8 @@ public sealed partial class SculptWindow
                 camera: () => _plugin.Cammy.Active ? "cammy" :
                     _plugin.CameraAllowed ? "forma" : "blocked",
                 detail: feature => FrameCharacter(false, feature),
-                portrait: angles ? TurnForView : null) : null;
+                portrait: angles ? TurnForView : null,
+                hideHud: () => _plugin.GameCompatible ? CaptureHud.Hide() : null) : null;
             Sculptor.ConfigureChat(edits, views);
         }
         Wrapped(Theme.Muted, Loc.T("Access lasts until you close the editor. Apps on this Windows account can use the enabled options."));

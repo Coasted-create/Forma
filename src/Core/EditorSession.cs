@@ -158,6 +158,8 @@ public sealed partial class Sculptor
         if (frame.Bones.Count == 0 || !frame.Bones.Values.All(b => float.IsFinite(b.Model.LengthSquared() + b.World.LengthSquared())))
             throw new InvalidDataException("No usable skeleton.");
         _rigVersion++;
+        _faceReadback = null;
+        FaceWeights = null;
         Health = RigHealth.Inspect(frame.Bones);
         BodyFamilies = SkinFamilies = [];
         _restPose = frame.Rest;

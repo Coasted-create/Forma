@@ -10,6 +10,7 @@ internal sealed class LiveSurface(Plugin plugin)
     internal sealed record Result(SurfacePicker Picker, int Models, int Failed, Dictionary<string, Vector3> Anchors, double LoadMs)
     {
         internal int Unfitted { get; init; }
+        internal IReadOnlyDictionary<string, float>? FaceWeights { get; init; }
         internal string[] BodyFamilies { get; init; } = [];
         internal string[] SkinFamilies { get; init; } = [];
     }
@@ -136,6 +137,7 @@ internal sealed class LiveSurface(Plugin plugin)
         var fit = wearer == 0 ? null : LoadFit(fitPath, wearer);
         if (wearer != 0 && fit == null && fitPath != EquipmentFit.GamePath) fit = LoadFit(EquipmentFit.GamePath, wearer);
         var anchors = new Dictionary<string, (float Weight, Vector3 Point)>(StringComparer.Ordinal);
+        var faceWeights = new Dictionary<string, float>(StringComparer.Ordinal);
         // Keep the face and body usable even if a high-poly hair or accessory exceeds the budget.
         foreach (var model in models.Where(m => !m.IsBodyProxy).OrderBy(m => m.Part switch { "face" => 0, "body" => 1, "hair" => 3, _ => 2 }))
         {
@@ -176,6 +178,11 @@ internal sealed class LiveSurface(Plugin plugin)
                         {
                             var w = mesh.Weights[j];
                             var b = mesh.BoneIndices[j];
+                            if (kind == "face" && w > 0 && b < mesh.BoneNames.Length)
+                            {
+                                var key = mesh.BoneNames[b];
+                                faceWeights[key] = Math.Max(faceWeights.GetValueOrDefault(key), w);
+                            }
                             if (w < .05f || b >= mesh.BoneNames.Length) continue;
                             var name = mesh.BoneNames[b];
                             var prior = anchors.GetValueOrDefault(name);
@@ -204,6 +211,7 @@ internal sealed class LiveSurface(Plugin plugin)
             .ToDictionary(x => x.Key, x => x.Value.Point / x.Value.Weight), clock.Elapsed.TotalMilliseconds)
         {
             BodyFamilies = body.Order().ToArray(),
+            FaceWeights = faceWeights.Count > 0 ? faceWeights : null,
             SkinFamilies = skin.Order().ToArray(),
             Unfitted = models.Count(m => NeedsFit(m) && (m.Wearer != wearer || fit?.Supports(m.EquipmentRace) != true))
         };

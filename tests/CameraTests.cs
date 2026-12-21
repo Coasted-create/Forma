@@ -12,6 +12,9 @@ internal static class CameraTests
     internal static unsafe void Run(Action<string, bool> check, string root)
     {
         var host = new PluginSmokeTests.Host(Path.Combine(root, "camera"));
+        var centred = new CharacterCrop(1, new(.46f,.42f), new(.54f,.58f)){ViewportSize = new(1920,1080)};
+        check("camera: optical zoom uses available face area", FocusCamera.CropZoom(centred,true) > 4);
+        check("camera: off-centre zoom preserves margins", FocusCamera.CropZoom(centred with { Uv0 = new(.46f,.04f) }, true) <= 1.001f);
         var state = default(GameCamera);
         state.DirH = .32f;
         state.DirV = -.04f;
@@ -147,6 +150,32 @@ internal static class CameraTests
             check("camera: permission loss stops the turn", !turn.Tick());
         }
         check("camera: interrupted turn returns to starting angle", state.DirH == normal);
+        foreach (float step in new[] { -.15f, .15f })
+        {
+            Vector3? Axis()
+            {
+                var yaw = ((GameCamera*)owner)->DirH;
+                return new(-MathF.Sin(yaw), 0, -MathF.Cos(yaw));
+            }
+            using (var turn = inspection.Inspect(normal + step, Axis, () => true)!)
+            {
+                bool ok = turn.Tick();
+                float goal = state.DirH;
+                state.DirH = normal + step / 2;
+                ok &= turn.Tick() && state.DirH == normal + step / 2 && !turn.Ready;
+                state.DirH = goal;
+                check($"camera: wait for signed yaw step {step}", ok && turn.Tick() && turn.Tick() && turn.Tick() && turn.Ready);
+            }
+            check($"camera: restore after delayed yaw {step}", state.DirH == normal);
+        }
+        using (var turn = inspection.Inspect(normal + .09f, () => -Vector3.UnitZ, () => true)!)
+        {
+            turn.Tick();
+            state.DirH = normal;
+            bool running = true;
+            for (int i = 0; i < 16 && running; ++i) running = turn.Tick();
+            check("camera: rejected yaw stops without fighting a lock", !running && turn.Failure.Contains("stalled") && state.DirH == normal);
+        }
         using (var turn = inspection.Inspect(1, () => -Vector3.UnitZ, () => true)!)
         {
             turn.Tick();
@@ -213,6 +242,35 @@ internal static class CameraTests
             inspection.Inspect(0, () => -Vector3.UnitZ, () => true, () => null) == null);
 
         state.FoV = .85f;
+        {
+            float rendered = 1;
+            FocusCamera.BodyFrame? FaceSize() => new(.5f - .02f * rendered, .5f + .02f * rendered, 1080, 1920);
+            using var turn = inspection.Inspect(0, () => -Vector3.UnitZ, () => true, FaceSize,
+                () => true, new(null,null), () => centred)!;
+            bool running = turn.Tick();
+            for (int i = 0; i < 8; i++) running &= turn.Tick() && !turn.Ready;
+            rendered = MathF.Tan(.85f / 2) / MathF.Tan(state.FoV / 2);
+            check("portrait: delayed zoom waits for actual projection then holds three frames",
+                running && rendered > 4 && turn.Tick() && turn.Tick() && !turn.Ready && turn.Tick() && turn.Ready);
+        }
+        check("portrait: optical zoom restores initial lens and limits", state.FoV == .85f && state.MinFoV == .45f);
+        foreach (bool hasLandmarks in new[] { true, false })
+        {
+            float Scale() => MathF.Tan(.85f / 2) / MathF.Tan(((GameCamera*)owner)->FoV / 2);
+            FocusCamera.BodyFrame? Distant() => new(.5f - .009f * Scale(), .5f + .009f * Scale(), 1080, 1920);
+            bool Verified() => hasLandmarks && Scale() > 2;
+            using (var turn = inspection.Inspect(0, () => -Vector3.UnitZ, () => true, Distant,
+                Verified, new(null,null), () => Verified() ? centred : null)!)
+            {
+                bool running = turn.Tick();
+                bool magnified = Scale() > 2 && !turn.Ready;
+                for (int i = 0; i < 80 && running && !turn.Ready; i++) running = turn.Tick();
+                check($"portrait: distant eye ruler steers without bypassing validation ({hasLandmarks})",
+                    magnified && turn.Ready == hasLandmarks && running == hasLandmarks);
+            }
+            check($"portrait: distance fallback restores lens ({hasLandmarks})",
+                state.FoV == .85f && state.MinFoV == .45f);
+        }
         foreach (var sign in new[] { -1, 1 })
         foreach (var initial in new[] { .012f, .065f, .32f })
         {
@@ -295,6 +353,72 @@ internal static class CameraTests
             check($"portrait: returns to initial tilt limit {limit}", state.TiltOffset == limit);
         }
         state.TiltOffset = .02f;
+        foreach (var name in directions.Where(ViewAngles.Face))
+        foreach (var sign in new[] { -1, 1 })
+        {
+            ViewAngles.TryGet(name, out float target);
+            Vector3? Axis()
+            {
+                var yaw = sign * ((GameCamera*)owner)->DirH;
+                return new(-MathF.Sin(yaw), 0, -MathF.Cos(yaw));
+            }
+            using (var turn = inspection.Inspect(target, Axis, () => true,
+                () => new(.23f,.27f,1080,1920), () => true, new(null,null))!)
+            {
+                bool ok = true;
+                int held = 0;
+                for (int i = 0; i < 80 && held < 6; i++)
+                {
+                    float diff = MathF.IEEERemainder(state.DirH - normal, MathF.Tau);
+                    state.DirH -= Math.Clamp(diff, -MathF.PI / 40, MathF.PI / 40);
+                    if (turn.Ready && Math.Abs(sign * state.DirH - target) < .035f) held++;
+                    if (!turn.Tick()) { ok = false; break; }
+                }
+                check($"portrait: {name} holds against measured return step ({sign})", ok && held == 6 &&
+                    state.FoV == .85f && state.TiltOffset == .02f);
+            }
+            check($"portrait: {name} restores recentering yaw ({sign})", state.DirH == normal);
+        }
+        state.ControlMode = FFXIVClientStructs.FFXIV.Client.Game.CameraControlMode.LockonThirdPerson;
+        using (var turn = inspection.Inspect(1, () => -Vector3.UnitZ, () => true)!)
+            check("camera: no writes against target lock", !turn.Tick() && state.DirH == normal);
+        state.ControlMode = default;
+        foreach (bool valid in new[] { true, false })
+        {
+            using var turn = inspection.Inspect(0, () => -Vector3.UnitZ, () => true,
+                () => new(.23f,.27f,1080,1920), () => valid, new(null,null))!;
+            bool running = turn.Tick();
+            state.TiltOffset = .02f;
+            for (int i = 0; i < 15 && running && !turn.Ready; i++) running = turn.Tick();
+            check($"portrait: reset tilt requires valid crop ({valid})", running == valid && turn.Ready == valid &&
+                state.TiltOffset == .02f && state.FoV == .85f);
+        }
+        foreach (var name in directions.Where(ViewAngles.Face))
+        {
+            ViewAngles.TryGet(name, out float target);
+            int rays = 0, frames = 0;
+            Vector3? Axis()
+            {
+                if (++rays == 2) return null;
+                var yaw = ((GameCamera*)owner)->DirH;
+                return new(-MathF.Sin(yaw), 0, -MathF.Cos(yaw));
+            }
+            FocusCamera.BodyFrame? MeasureNative() => ++frames == 3 ? null : new(.27f, .43f, 1080, 1920);
+            using (var turn = inspection.Inspect(target, Axis, () => true, MeasureNative, () => true, new(null, null))!)
+            {
+                for (int i = 0; i < 80 && !turn.Ready; i++) if (!turn.Tick()) break;
+                check($"portrait: {name} recovers missing projections and preserves native lens",
+                    turn.Ready && frames >= 6 && state.FoV == .85f && state.TiltOffset == .02f &&
+                    MathF.Abs(MathF.IEEERemainder(state.DirH - target, MathF.Tau)) < .035f);
+            }
+            check($"portrait: {name} restores yaw", state.DirH == normal);
+        }
+        using (var turn = inspection.Inspect(0, () => null, () => true,
+            () => new(.27f, .43f, 1080, 1920), () => true, new(null, null))!)
+        {
+            check("portrait: persistent projection loss fails closed", Enumerable.Range(0,4).All(_ => turn.Tick()) &&
+                !turn.Tick() && !turn.Ready && turn.Failure.Contains("direction"));
+        }
         var repeatGuide = new FocusCamera.PortraitGuide("lips", new(-.04f, 2.2f, .06f, .15f, 1920, 1080, 3));
         using (var turn = inspection.Inspect(0, () => -Vector3.UnitZ, () => true,
             () => new(.34f, .55f, 1080, 1920), () => true, repeatGuide)!)
@@ -319,7 +443,7 @@ internal static class CameraTests
         {
             turn.Tick();
             state.FoV = .8f;
-            check("portrait: user zoom cancels an active close-up", !turn.Tick());
+            check("portrait: user zoom cancels an active close-up", !turn.Tick() && turn.Failure.Contains("field of view"));
         }
         check("portrait: user zoom survives camera return", state.FoV == .8f && state.MinFoV == .45f);
 

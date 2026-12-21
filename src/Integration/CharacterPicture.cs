@@ -7,7 +7,37 @@ namespace Forma;
 internal static class CharacterPicture
 {
     private const int MaxJpegBytes = 180_000;
-    private const int MaxSide = 1024;
+    private const int MaxSide = 1536;
+
+    // Sample the central subject. Lift dark midtones, roll off toward white
+    // and leave well-lit crops alone. Never change the game or the viewport.
+    internal static bool Expose(byte[] rgba, int width, int height, int pitch)
+    {
+        if (pitch < width * 4 || (long)pitch * height > rgba.Length) throw new InvalidDataException();
+        long sum = 0;
+        int samples = 0;
+        for (int y = height / 8; y < height - height / 8; y += 3)
+        for (int x = width / 4; x < width - width / 4; x += 3)
+        {
+            int i = y * pitch + x * 4;
+            sum += 54 * rgba[i] + 183 * rgba[i + 1] + 19 * rgba[i + 2];
+            samples++;
+        }
+        float mean = sum / (256f * samples);
+        if (mean >= 115) return false;
+        float gain = Math.Clamp(115 * (255 - mean) / (140 * Math.Max(1, mean)), 1, 3.2f);
+        Span<byte> curve = stackalloc byte[256];
+        for (int i = 0; i < curve.Length; i++)
+            curve[i] = (byte)MathF.Round(255 * gain * i / (255 + (gain - 1) * i));
+        for (int y = 0; y < height; y++)
+        for (int i = y * pitch; i < y * pitch + width * 4; i += 4)
+        {
+            rgba[i] = curve[rgba[i]];
+            rgba[i+1] = curve[rgba[i+1]];
+            rgba[i+2] = curve[rgba[i+2]];
+        }
+        return true;
+    }
 
     internal static async Task<byte[]> CaptureAsync(Plugin plugin, CharacterCrop crop, CancellationToken token)
     {
@@ -46,19 +76,33 @@ internal static class CharacterPicture
 
         int longest = Math.Max(width, height);
         int side = Math.Min(MaxSide, longest);
-        var props = new Dictionary<string, object> { ["ImageQuality"] = .88f };
+        var props = new Dictionary<string, object> { ["ImageQuality"] = .94f };
+        int targetWidth = (width * side + longest / 2) / longest;
+        int targetHeight = (height * side + longest / 2) / longest;
+        var spec = RawImageSpecification.Rgba32(targetWidth, targetHeight);
+        var (info, pixels) = await plugin.Readback.GetRawImageAsync(shot, new TextureModificationArgs
+        {
+            NewWidth = targetWidth, NewHeight = targetHeight, DxgiFormat = spec.DxgiFormat, MakeOpaque = true
+        }, true, token).ConfigureAwait(false);
+        if (info.Width != targetWidth || info.Height != targetHeight || info.DxgiFormat != spec.DxgiFormat)
+            throw new InvalidDataException("Character readback size changed.");
+        token.ThrowIfCancellationRequested();
+        using var lit = Expose(pixels, targetWidth, targetHeight, info.Pitch)
+            ? await plugin.Textures.CreateFromRawAsync(info, pixels, "Forma.Character.Light", token).ConfigureAwait(false)
+            : null;
+        var original = lit ?? shot;
         for (int attempt = 0; attempt < 5 && side >= 8; attempt++, side = side * 3 / 4)
         {
             token.ThrowIfCancellationRequested();
             int w = Math.Max(1, (width * side + longest / 2) / longest);
             int h = Math.Max(1, (height * side + longest / 2) / longest);
             // Always resample the same snapshot. A retry must not capture a later frame.
-            using var scaled = side == longest ? null :
-                await plugin.Textures.CreateFromExistingTextureAsync(shot,
+            using var scaled = original.Width == w && original.Height == h ? null :
+                await plugin.Textures.CreateFromExistingTextureAsync(original,
                     new TextureModificationArgs { NewWidth = w, NewHeight = h, MakeOpaque = true },
                     true, "Forma.Character.Scale", token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            var source = scaled ?? shot;
+            var source = scaled ?? original;
             if (source.Width != w || source.Height != h) throw new InvalidDataException("Character resize failed.");
             using var output = new MemoryStream();
             await plugin.Readback.SaveToStreamAsync(source, jpeg.ContainerGuid, output, props, true, true, token)

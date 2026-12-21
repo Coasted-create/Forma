@@ -3,6 +3,7 @@ using System.Numerics;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using GameCamera = FFXIVClientStructs.FFXIV.Client.Game.Camera;
+using CameraMode = FFXIVClientStructs.FFXIV.Client.Game.CameraControlMode;
 
 namespace Forma;
 
@@ -159,7 +160,8 @@ public sealed unsafe class FocusCamera : IDisposable
         _centre = false;
     }
 
-    internal readonly record struct BodyFrame(float Top, float Bottom, float ScreenHeight, float ScreenWidth = 0);
+    internal readonly record struct BodyFrame(float Top, float Bottom, float ScreenHeight, float ScreenWidth = 0,
+        float EyeX = .5f);
 
     // A repeatable portrait remembers optical geometry, never a camera pointer
     // or a screen rectangle. Reproject the current pose for every request.
@@ -177,7 +179,8 @@ public sealed unsafe class FocusCamera : IDisposable
     // Independent of the editor's named bookmark. Revert only fields we changed
     // and only while they are still ours on the same live camera.
     internal IViewTurn? Inspect(float target, Func<Vector3?> direction, Func<bool> enabled,
-        Func<BodyFrame?>? measure = null, Func<bool>? framed = null, PortraitGuide? portrait = null)
+        Func<BodyFrame?>? measure = null, Func<bool>? framed = null, PortraitGuide? portrait = null,
+        Func<CharacterCrop?>? bounds = null)
     {
         if (Turning || Centring || !enabled() || !float.IsFinite(target)) return null;
         if (portrait != null && (measure == null || framed == null)) return null;
@@ -186,34 +189,63 @@ public sealed unsafe class FocusCamera : IDisposable
             !float.IsFinite(cam->DirH + cam->DirV + cam->Distance + cam->MinFoV + cam->MaxFoV + cam->FoV + cam->TiltOffset) ||
             !(cam->Distance > .1f) || !(cam->FoV > 0 && cam->FoV <= cam->MaxFoV && cam->MaxFoV < MathF.PI) ||
             cam->MinFoV > cam->FoV || (measure != null && measure() == null)) return null;
-        return new Inspection(this, (nint)cam, target, direction, enabled, measure, framed, portrait,
+        return new Inspection(this, (nint)cam, target, direction, enabled, measure, framed, portrait, bounds,
             new(cam->DirH, cam->DirV, cam->Distance, cam->TiltOffset, cam->MinFoV, cam->FoV, _zoom));
     }
 
     private sealed class Inspection(FocusCamera camera, nint owner, float target, Func<Vector3?> direction,
         Func<bool> enabled, Func<BodyFrame?>? measure, Func<bool>? framed, PortraitGuide? portrait,
-        View original) : IViewTurn
+        Func<CharacterCrop?>? bounds, View original) : IViewTurn
     {
         private readonly Seek _tiltSeek = new();
         private readonly long _deadline = Environment.TickCount64 + 7500;
         private int _stable, _wait;
         private float _beforeStep, _requested;
+        private float _progress;
+        // A live third-person camera may return toward its resting yaw by
+        // exactly 4.5 degrees per frame. Learn this only from our own probe.
+        private const float ReturnStep = MathF.PI / 40;
+        private bool _recentres, _fixedTilt;
+        private float _expectedYaw;
         private int _responseFrames, _sign;
         private bool _fitting;
         private bool _triedReference, _matching, _reversedAtLimit;
         private float _portraitGoal;
-        public string Failure { get; private set; } = "The camera or local character changed.";
+        public string Failure { get; private set; } = "The character could not be framed.";
+        private int _missingRay, _missingFrame, _invalidCropFrames;
+        private bool Fail(string reason)
+        {
+            Failure = reason;
+            return false;
+        }
         private bool _ended, _moved;
         private float _last = original.Horizontal;
         private float? _lens, _minimum, _tilt, _distance;
+        private bool _zoomTried;
+        private (float Lens, float Minimum)? _beforeZoom;
+        private CharacterCrop? _lastProjection;
+        private float _startingSpan;
+        private int _zoomFrames;
         public bool Ready => !_ended && _stable >= 3;
 
         private bool StillOurs(GameCamera* cam) => cam != null && (nint)cam == owner &&
-            MathF.Abs(Wrap(cam->DirH - _last)) < .012f;
+            (MathF.Abs(Wrap(cam->DirH - _last)) < .012f ||
+             (_recentres && MathF.Abs(Wrap(cam->DirH - _expectedYaw)) < .001f));
+
+        private static bool Following(GameCamera* cam) => cam->IsEventCameraAutoControl ||
+            cam->ControlMode is CameraMode.LockonFirstPerson or CameraMode.LockonThirdPerson or CameraMode.LockonUnk6;
+
+        private void SetYaw(GameCamera* cam, float desired)
+        {
+            _expectedYaw = Wrap(desired);
+            float delta = Wrap(_expectedYaw - original.Horizontal);
+            float bias = _recentres && MathF.Abs(delta) > .001f ? MathF.CopySign(ReturnStep, delta) : 0;
+            cam->DirH = _last = Wrap(_expectedYaw + bias);
+        }
 
         public bool Tick()
         {
-            if (_ended || !enabled()) return false;
+            if (_ended || !enabled()) return Fail("Camera access or the active local character changed.");
             if (!Ready && Environment.TickCount64 >= _deadline)
             {
                 Failure = _fitting && portrait != null ? "The face could not be framed. Check the camera and face landmarks."
@@ -222,15 +254,65 @@ public sealed unsafe class FocusCamera : IDisposable
                 return false;
             }
             var cam = camera.Camera();
-            if (!StillOurs(cam) || !(cam->Distance > .1f) ||
-                (_distance.HasValue && MathF.Abs(cam->Distance - _distance.Value) > .01f) ||
-                (portrait != null && (!float.IsFinite(cam->FoV + cam->TiltOffset + cam->DirV) ||
-                    MathF.Abs(cam->DirV - original.Vertical) > .01f ||
-                    MathF.Abs(cam->FoV - (_lens ?? original.FieldOfView)) > .002f ||
-                    MathF.Abs(cam->TiltOffset - (_tilt ?? original.Tilt)) > .002f ||
-                    MathF.Abs(cam->Distance - (_distance ?? original.Distance)) > .01f)) ||
-                direction() is not { } ray || !float.IsFinite(ray.LengthSquared()) ||
-                ray.X * ray.X + ray.Z * ray.Z < .05f) return false;
+            if (cam == null || (nint)cam != owner) return Fail("The active game camera changed.");
+            if (Following(cam)) return Fail("End target lock or automatic event camera control before requesting an angle.");
+            if (_recentres && MathF.Abs(Wrap(cam->DirH - _expectedYaw)) > .001f)
+                return Fail(FormattableString.Invariant($"Camera recentering changed by {Wrap(cam->DirH - _expectedYaw):F4} rad. Check camera controls."));
+            if (!_recentres && _sign == 0 && _requested != 0 && _responseFrames == 0 &&
+                MathF.Abs(Wrap(_last - cam->DirH) - MathF.CopySign(ReturnStep, _requested)) < .0002f)
+            {
+                _recentres = true;
+                _expectedYaw = cam->DirH;
+            }
+            if (!StillOurs(cam))
+            {
+                // Some camera updates apply a step over several draws. Accept
+                // only forward progress inside our outstanding signed arc.
+                // Do not write again while the camera is catching up.
+                float travel = Wrap(cam->DirH - (_last - _requested)) * Math.Sign(_requested);
+                if (_requested == 0 || !float.IsFinite(travel) || travel < _progress - .001f ||
+                    travel > MathF.Abs(_requested))
+                    return Fail(FormattableString.Invariant($"Camera yaw changed outside Forma's turn. Expected step {_requested:F4}, deviation {Wrap(cam->DirH - _last):F4} rad."));
+                _progress = Math.Max(_progress, travel);
+                if (++_responseFrames >= 15)
+                    return Fail(FormattableString.Invariant($"Camera yaw stalled. Applied {_progress:F4} of {MathF.Abs(_requested):F4} rad. Check camera lock or auto-follow."));
+                return true;
+            }
+            if (!float.IsFinite(cam->Distance) || cam->Distance <= .1f ||
+                ((_distance.HasValue || portrait != null) && MathF.Abs(cam->Distance - (_distance ?? original.Distance)) > .01f))
+                return Fail("Camera distance changed during automatic framing.");
+            if (_beforeZoom is { } before && cam->FoV == before.Lens && !Ready)
+                UndoCropZoom(cam, before);
+            if (portrait != null)
+            {
+                if (!float.IsFinite(cam->FoV + cam->TiltOffset + cam->DirV)) return Fail("Invalid camera lens or pitch.");
+                if (MathF.Abs(cam->DirV - original.Vertical) > .01f) return Fail("Camera pitch changed during face framing.");
+                if (MathF.Abs(cam->FoV - (_lens ?? original.FieldOfView)) > .002f)
+                    return Fail("Camera field of view changed during face framing. Check camera zoom overrides.");
+                if (MathF.Abs(cam->TiltOffset - (_tilt ?? original.Tilt)) > .002f)
+                {
+                    if (Ready || !_tilt.HasValue || MathF.Abs(cam->TiltOffset - original.Tilt) > .0001f)
+                        return Fail("Camera tilt changed during face framing. Check camera tilt overrides.");
+                    // The client reset our tilt probe. Use only a verified
+                    // projected crop, without trying to set the tilt again.
+                    _fixedTilt = true;
+                    _tilt = null;
+                    _matching = false;
+                    _wait = 2;
+                    _stable = 0;
+                }
+            }
+            float yaw = cam->DirH;
+            var projection = direction();
+            if (_recentres) SetYaw(cam, yaw);
+            if (projection is not { } ray || !float.IsFinite(ray.LengthSquared()) ||
+                ray.X * ray.X + ray.Z * ray.Z < .05f)
+            {
+                if (Ready || portrait == null || ++_missingRay > 4) return Fail("Camera direction unavailable. Try a more level view.");
+                _stable = 0;
+                return true;
+            }
+            _missingRay = 0;
             float measured = MathF.Atan2(-ray.X, -ray.Z);
             // Wait for a projected response to the last step. Comparing signed,
             // wrapped yaw deltas also works on the seam directly behind the actor.
@@ -253,8 +335,65 @@ public sealed unsafe class FocusCamera : IDisposable
                 {
                     if (_wait > 0) { _wait--; return true; }
                     if (measure() is not { } frame || !(frame.ScreenHeight > 320) ||
-                        !float.IsFinite(frame.Top + frame.Bottom + frame.ScreenHeight)) return false;
+                        !float.IsFinite(frame.Top + frame.Bottom + frame.ScreenHeight))
+                    {
+                        if (portrait == null || ++_missingFrame > 4) return Fail("Lost the projected character landmarks during framing.");
+                        _stable = 0;
+                        return true;
+                    }
+                    _missingFrame = 0;
                     float span = frame.Bottom - frame.Top;
+                    if (bounds != null)
+                    {
+                        var crop = bounds();
+                        if (!_zoomTried && (crop.HasValue || portrait != null))
+                        {
+                            _zoomTried = true;
+                            float scale = crop.HasValue ? CropZoom(crop.Value, portrait != null) : EyeZoom(frame);
+                            if (scale > 1.06f)
+                            {
+                                var prior = (FoV: cam->FoV, Minimum: cam->MinFoV);
+                                float next = MathF.Max(.05f, 2 * MathF.Atan(MathF.Tan(cam->FoV * .5f) / scale));
+                                if (next < cam->FoV - .001f)
+                                {
+                                    if (next < cam->MinFoV) _minimum = cam->MinFoV = next;
+                                    _lens = cam->FoV = next;
+                                    _beforeZoom = prior;
+                                    _stable = 0;
+                                    _triedReference = portrait != null;
+                                    _startingSpan = span;
+                                    return true;
+                                }
+                            }
+                        }
+                        else if (_zoomTried)
+                        {
+                            // Lens fields change immediately, the render projection may
+                            // interpolate. Count the same three stable frames only once
+                            // the actual projection settles. Camera collision can
+                            // change apparent size independently of optical zoom.
+                            ++_zoomFrames;
+                            if (_beforeZoom is { } saved && !crop.HasValue && _zoomFrames > 24)
+                            {
+                                UndoCropZoom(cam, saved);
+                                return true;
+                            }
+                            if ((_beforeZoom.HasValue && (!crop.HasValue || (_zoomFrames < 15 && span < _startingSpan * 1.04f))) ||
+                                (!_beforeZoom.HasValue && !crop.HasValue && _zoomFrames < 15))
+                            {
+                                _stable = 0;
+                                return true;
+                            }
+                            if (crop.HasValue && _lastProjection is { } priorCrop)
+                            {
+                                var size = priorCrop.Uv1 - priorCrop.Uv0;
+                                if (((crop.Value.Uv0 - priorCrop.Uv0) / size).LengthSquared() > .000036f ||
+                                    ((crop.Value.Uv1 - priorCrop.Uv1) / size).LengthSquared() > .000036f)
+                                    _stable = 0;
+                            }
+                            _lastProjection = crop;
+                        }
+                    }
                     if (portrait != null) return FitPortrait(cam, frame, span, portrait);
                     if (span is < .015f or > 20f) return false;
                     // The crop validator is authoritative. A usable angle need
@@ -266,10 +405,13 @@ public sealed unsafe class FocusCamera : IDisposable
                     }
                     _fitting = true;
                     if (framed != null) _stable = 0;
-                    float goal = Math.Clamp(540 / frame.ScreenHeight, .62f, .69f);
+                    float goal = bounds != null ? .735f : Math.Clamp(540 / frame.ScreenHeight, .62f, .69f);
                     if (framed != null && span > .48f && (span > goal + .065f || frame.Top < .09f || frame.Bottom > .93f)
-                        && BackOut(cam, MathF.Max(1.16f, span / goal)))
+                        && Fit(cam, MathF.Max(1.06f, span / goal)))
+                    {
+                        _wait = Math.Max(3, _wait);
                         return true;
+                    }
                     if (span < goal - .075f || span > goal + .065f)
                     {
                         if (!Fit(cam, span / goal)) return false;
@@ -291,7 +433,7 @@ public sealed unsafe class FocusCamera : IDisposable
                     }
                     if (framed != null)
                     {
-                        if (span > .44f && BackOut(cam, 1.15f)) return true;
+                        if (span > .44f && BackOut(cam, 1.06f)) return true;
                         Failure = "The projected body is clipped or landmarks are unavailable. Check the framing outline.";
                         return false;
                     }
@@ -299,22 +441,36 @@ public sealed unsafe class FocusCamera : IDisposable
                 _stable++;
                 return true;
             }
-            if (Ready) return false;
+            if (Ready) return Fail("The projected camera angle shifted during capture.");
             _stable = 0;
             _moved = true;
             _fitting = false;
             _beforeStep = measured;
             _responseFrames = 0;
-            _requested = _sign == 0 ? Math.Clamp(error, -.09f, .09f) : Math.Clamp(_sign * error * .92f, -.34f, .34f);
-            cam->DirH = _last = Wrap(cam->DirH + _requested);
+            _progress = 0;
+            _requested = _sign == 0 ? MathF.CopySign(.15f, error) : Math.Clamp(_sign * error * .92f, -.34f, .34f);
+            SetYaw(cam, yaw + _requested);
             return true;
+        }
+
+        private void UndoCropZoom(GameCamera* cam, (float Lens, float Minimum) saved)
+        {
+            if (_minimum == cam->MinFoV) cam->MinFoV = saved.Minimum;
+            if (_lens == cam->FoV) cam->FoV = saved.Lens;
+            _lens = saved.Lens;
+            _beforeZoom = null;
+            _lastProjection = null;
+            _zoomFrames = 0;
+            _stable = 0;
+            _wait = 2;
         }
 
         private bool FitPortrait(GameCamera* cam, BodyFrame frame, float span, PortraitGuide guide)
         {
             _fitting = true;
             if (span is < .001f or > 5 || !float.IsFinite(frame.ScreenWidth) || frame.ScreenWidth <= 0 ||
-                !float.IsFinite(cam->MaxFoV + cam->MinFoV) || cam->MaxFoV is < .05f or >= MathF.PI) return false;
+                !float.IsFinite(cam->MaxFoV + cam->MinFoV) || cam->MaxFoV is < .05f or >= MathF.PI)
+                return Fail("Invalid projected face size or camera lens limits.");
             var current = new PortraitLens(cam->DirV, cam->Distance, cam->FoV, cam->TiltOffset,
                 frame.ScreenWidth, frame.ScreenHeight, original.Distance);
             if (!_triedReference)
@@ -343,7 +499,12 @@ public sealed unsafe class FocusCamera : IDisposable
 
             float off = (frame.Top + frame.Bottom) * .5f - .445f;
             bool valid = framed!.Invoke();
-            if (valid && ((_matching && MathF.Abs(off) < .14f) ||
+            // A well-resolved, verified face can be cropped directly after yaw.
+            // Avoid touching tilt and zoom just to centre it in the viewport.
+            bool nativePortrait = _fixedTilt || _recentres || _zoomTried ||
+                (guide.Feature == null && !_matching && _lens == null && _tilt == null &&
+                _distance == null && MathF.Abs(off) < .14f && span * frame.ScreenHeight >= 140);
+            if (valid && (nativePortrait || (_matching && MathF.Abs(off) < .14f) ||
                 (MathF.Abs(off) < .035f && MathF.Abs(span - _portraitGoal) < .018f)))
             {
                 if (++_stable >= 3) guide.Settled = current;
@@ -351,6 +512,13 @@ public sealed unsafe class FocusCamera : IDisposable
             }
             _matching = false;
             _stable = 0;
+            if (_fixedTilt || _recentres || _zoomTried)
+            {
+                // Allow the projection to settle after a turn. A small or
+                // clipped face still needs the operator to improve framing.
+                if (++_invalidCropFrames <= 5) return true;
+                return Fail("Automatic zoom could not verify the face at this angle.");
+            }
             // Centre before narrowing the lens. During a profile view both
             // eyes may coincide on screen, so span is the projected vertical
             // ruler at the eyes, measured from their actual 3D separation.
@@ -372,7 +540,7 @@ public sealed unsafe class FocusCamera : IDisposable
                     return true;
                 }
                 // A failed probe at a limit should not strand the camera.
-                if (MathF.Abs(off) > .15f) return false;
+                if (MathF.Abs(off) > .15f) return Fail("Camera tilt limit reached. Aim closer to eye level.");
             }
             if (MathF.Abs(span - _portraitGoal) < .018f)
             {
@@ -441,6 +609,31 @@ public sealed unsafe class FocusCamera : IDisposable
             if (_minimum == cam->MinFoV) cam->MinFoV = original.Minimum;
             if (_lens == cam->FoV) cam->FoV = original.FieldOfView;
         }
+    }
+
+    // At full-body distances a face may be below the 32-pixel validation
+    // threshold. Steer from the eye ruler only. It never authorizes a readback.
+    internal static float EyeZoom(BodyFrame frame)
+    {
+        float span = frame.Bottom - frame.Top;
+        if (!(span > 0 && frame.ScreenWidth > 0 && frame.ScreenHeight > 0)) return 1;
+        float y = (frame.Top + frame.Bottom) * .5f;
+        float horizontal = MathF.Abs(frame.EyeX - .5f) + 1.4f * span * frame.ScreenHeight / frame.ScreenWidth;
+        float vertical = MathF.Max(.5f - y + 1.15f * span, y - .5f + 1.9f * span);
+        float zoom = .46f / MathF.Max(vertical, horizontal);
+        return float.IsFinite(zoom) ? Math.Clamp(zoom, 1, 8) : 1;
+    }
+
+    // Predict the effect of optical zoom around the viewport centre. Preserve
+    // margins on all sides and stay below the validated crop area budget.
+    internal static float CropZoom(CharacterCrop crop, bool face)
+    {
+        var size = crop.Uv1 - crop.Uv0;
+        var edge = Vector2.Max(Vector2.Abs(crop.Uv0 - new Vector2(.5f)), Vector2.Abs(crop.Uv1 - new Vector2(.5f)));
+        var maxSide = (size * crop.ViewportSize);
+        float factor = MathF.Min(.46f / MathF.Max(edge.X, edge.Y), MathF.Sqrt(.35f / (size.X * size.Y)));
+        factor = MathF.Min(factor, (face ? 840f : 1536f) / MathF.Max(maxSide.X, maxSide.Y));
+        return float.IsFinite(factor) ? Math.Clamp(factor, 1, face ? 6 : 2) : 1;
     }
 
     // Match apparent size across different races, current lens settings and camera distances.

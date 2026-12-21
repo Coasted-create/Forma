@@ -6,7 +6,8 @@ namespace Forma;
 
 internal sealed record AssistantBone(string Name, Vector3 MoveMm, Vector3 TurnDeg, Vector3 ScalePct, bool Mirror);
 internal sealed record AssistantEdit(string Title, Dictionary<string, float> Sliders, List<AssistantBone> Bones,
-    Guid? LayerId = null, float? Strength = null, bool Replace = false, bool Choose = false, AssistantEdit[]? Variants = null, bool Relative = false);
+    Guid? LayerId = null, float? Strength = null, bool Replace = false, bool Choose = false, AssistantEdit[]? Variants = null, bool Relative = false,
+    bool AdaptFace = false);
 
 public sealed partial class Sculptor
 {
@@ -27,7 +28,7 @@ public sealed partial class Sculptor
 
     private static string Content(EditLayer layer) => JsonConvert.SerializeObject(new
     {
-        layer.Name, layer.VariantGroup, layer.Sliders,
+        layer.Name, layer.VariantGroup, layer.Sliders, layer.FaceWeightsV1,
         bones = layer.Hand.Properties().Select(p => new { p.Name, value = TransformValue.Read(p.Value) })
     }, Formatting.None, ShapeCodec.Settings);
 
@@ -87,6 +88,11 @@ public sealed partial class Sculptor
     internal void DescribeAssistantLayers(JObject reply)
     {
         reply["style"] = AssistantStyle;
+        reply["adaptiveFace"] = new JObject
+        {
+            ["meshAvailable"] = FaceWeights is { Count: > 0 },
+            ["sliders"] = new JArray(Sliders.Where(s => AdaptiveFace.Supports(s.Key)).Select(s => s.Key))
+        };
         reply["designer"] = new JObject
         {
             ["avoid"] = Config.AvoidStyle, ["preferredIntensityPercent"] = Config.PreferredIntensity,
@@ -125,6 +131,7 @@ public sealed partial class Sculptor
                 ["layerId"] = layer.Id.ToString("N"), ["title"] = layer.Name[(layer.Name.IndexOf('·') + 2)..],
                 ["visible"] = layer.Visible, ["locked"] = layer.Locked, ["strength"] = layer.Strength,
                 ["managed"] = AssistantManaged(layer), ["variantGroup"] = layer.VariantGroup?.ToString("N"),
+                ["adaptiveFace"] = layer.FaceWeightsV1 != null,
                 ["sliders"] = JObject.FromObject(layer.Sliders), ["bones"] = bones, ["boneCount"] = layer.Hand.Count,
                 ["partial"] = layer.Exclusions.Count != 0 || bones.Count != layer.Hand.Count
             });
@@ -144,6 +151,9 @@ public sealed partial class Sculptor
         if (_actor is not { IsLocal: true } actor || actor != Local || _preview.Base?.Actor != actor)
             return "The local character has changed.";
         if (!Valid(edit)) return "Invalid title or edit values.";
+        if (edit.AdaptFace && (edit.LayerId == null || edit.Variants != null || edit.Strength != null ||
+            edit.Replace || edit.Choose || edit.Relative || edit.Bones.Count + edit.Sliders.Count != 0))
+            return "Face calibration requires only a managed layer ID and title.";
         if (edit.Relative && (edit.LayerId == null || edit.Variants != null || edit.Replace || edit.Choose ||
             edit.Bones.Count != 0 || edit.Strength != null || edit.Sliders.Count == 0 ||
             edit.Sliders.Values.Any(v => !float.IsFinite(v) || Math.Abs(v) is < .0001f or > .25f)))
@@ -186,7 +196,15 @@ public sealed partial class Sculptor
                 {
                     if (candidate.Layers.Find(l => l.Id == id) is not { Locked: false } target || !AssistantManaged(target))
                         return "Select an unlocked assistant layer approved for refinement in Forma.";
-                    if (edit.Choose)
+                    if (edit.AdaptFace)
+                    {
+                        if (!target.Editable || !AdaptiveFace.HasSliders(target) ||
+                            AdaptiveFace.Snapshot(FaceWeights) is not { } weights)
+                            return "An active facial slider layer and loaded face mesh are required.";
+                        target.FaceWeightsV1 = weights;
+                        grant.Add(target);
+                    }
+                    else if (edit.Choose)
                     {
                         if (edit.Strength != null || edit.Bones.Count + edit.Sliders.Count != 0 || edit.Replace ||
                             target.VariantGroup is not { } group || group == Guid.Empty || target.Strength == 0)
@@ -263,6 +281,7 @@ public sealed partial class Sculptor
                 found = true;
             }
             if (!found) return $"Slider {key} is unavailable on this rig.";
+            if (value != 0) PrepareFace(layer, key);
             if (value == 0) layer.Sliders.Remove(key);
             else layer.Sliders[key] = value;
         }
