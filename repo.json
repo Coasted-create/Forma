@@ -30,9 +30,9 @@
     "Name": "Forma Closet",
     "InternalName": "FormaCloset",
     "RepoUrl": "https://github.com/Coasted-create/FormaCloset",
-    "AssemblyVersion": "2.8.0.0",
-    "Punchline": "Style outfits, check fit and save looks with optional Codex or Claude assistance.",
-    "Description": "Open /formacloset to browse Penumbra clothing, compose looks and try them on with Glamourer. Compare outfits, check fit across poses, remember working mod options and share recipes. Connect Codex or Claude for optional styling and Forma for saved shapes and camera views. You decide what to keep. Works independently of Forma and Mod Closet 2.",
+    "AssemblyVersion": "2.9.0.0",
+    "Punchline": "Style outfits, inspect mod conflicts and manage Penumbra clothing priorities.",
+    "Description": "Open /formacloset to browse Penumbra clothing, compose looks and try them on with Glamourer. Compare outfits, check fit across poses, manage priority conflicts and save outfit rules. Connect Codex or Claude for optional styling and Forma for saved shapes and camera views. You decide what to keep. Works independently of Forma and Mod Closet 2.",
     "ApplicableVersion": "any",
     "DalamudApiLevel": 15,
     "Tags": [
@@ -46,9 +46,9 @@
     "IsHide": false,
     "IsTestingExclusive": false,
     "DownloadCount": 0,
-    "LastUpdate": 1797825536,
-    "DownloadLinkInstall": "https://github.com/Coasted-create/FormaCloset/releases/download/v2.8.0/FormaCloset.zip",
-    "DownloadLinkUpdate": "https://github.com/Coasted-create/FormaCloset/releases/download/v2.8.0/FormaCloset.zip",
-    "DownloadLinkTesting": "https://github.com/Coasted-create/FormaCloset/releases/download/v2.8.0/FormaCloset.zip"
+    "LastUpdate": 1797827743,
+    "DownloadLinkInstall": "https://github.com/Coasted-create/FormaCloset/releases/download/v2.9.0/FormaCloset.zip",
+    "DownloadLinkUpdate": "https://github.com/Coasted-create/FormaCloset/releases/download/v2.9.0/FormaCloset.zip",
+    "DownloadLinkTesting": "https://github.com/Coasted-create/FormaCloset/releases/download/v2.9.0/FormaCloset.zip"
   }
 ]
