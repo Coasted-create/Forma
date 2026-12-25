@@ -3,7 +3,7 @@
     "Author": "Forma contributors",
     "Name": "Forma",
     "InternalName": "Forma",
-    "AssemblyVersion": "3.6.4.0",
+    "AssemblyVersion": "3.6.5.0",
     "Punchline": "Sculpt your character, compare designs and save profiles. Requires Customize+.",
     "Description": "Open /forma to sculpt your own character, compare front and side references, inspect textures and save layered designs. Use /forma stop to end a preview. Link saved shapes to outfits with /forma closet. Codex, Claude and Forma Closet are optional. Requires Customize+ 2.2.1.3. Based on Sculpt+ by Coasted-create and contributors. See NOTICE and LICENSE.",
     "RepoUrl": "https://github.com/Coasted-create/Forma",
@@ -20,10 +20,10 @@
     "IsHide": false,
     "IsTestingExclusive": false,
     "DownloadCount": 0,
-    "LastUpdate": 1797833042,
-    "DownloadLinkInstall": "https://github.com/Coasted-create/Forma/releases/download/v3.6.4/Forma.zip",
-    "DownloadLinkUpdate": "https://github.com/Coasted-create/Forma/releases/download/v3.6.4/Forma.zip",
-    "DownloadLinkTesting": "https://github.com/Coasted-create/Forma/releases/download/v3.6.4/Forma.zip"
+    "LastUpdate": 1798207858,
+    "DownloadLinkInstall": "https://github.com/Coasted-create/Forma/releases/download/v3.6.5/Forma.zip",
+    "DownloadLinkUpdate": "https://github.com/Coasted-create/Forma/releases/download/v3.6.5/Forma.zip",
+    "DownloadLinkTesting": "https://github.com/Coasted-create/Forma/releases/download/v3.6.5/Forma.zip"
   },
   {
     "Author": "Forma Closet contributors, based on work by Coasted-create",
