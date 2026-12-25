@@ -254,6 +254,27 @@ internal static class CameraTests
                 running && rendered > 4 && turn.Tick() && turn.Tick() && !turn.Ready && turn.Tick() && turn.Ready);
         }
         check("portrait: optical zoom restores initial lens and limits", state.FoV == .85f && state.MinFoV == .45f);
+        foreach (float response in new[] { -.85f, .85f, 0f })
+        {
+            float startTilt = state.TiltOffset;
+            float ScaleHD() => MathF.Tan(.85f / 2) / MathF.Tan(((GameCamera*)owner)->FoV / 2);
+            CharacterCrop? BoundsHD()
+            {
+                var middle = new Vector2(.5f, .5f + ScaleHD() * (-.14f + response * (((GameCamera*)owner)->TiltOffset - startTilt)));
+                var half = new Vector2(71f / 2560, 82f / 1440) * ScaleHD();
+                return centred with { Uv0 = middle - half, Uv1 = middle + half, ViewportSize = new(2560,1440) };
+            }
+            using (var turn = inspection.Inspect(0, () => -Vector3.UnitZ, () => true,
+                () => new(.5f - .02f * ScaleHD(), .5f + .02f * ScaleHD(), 1440, 2560),
+                () => true, new(null,null), BoundsHD)!)
+            {
+                for (int i = 0; i < 50 && !turn.Ready && turn.Tick(); i++) { }
+                var box = BoundsHD()!.Value;
+                check($"portrait: use available optical detail with tilt response {response}", turn.Ready &&
+                    box.Uv0.Y > .02f && box.Uv1.Y < .98f && 164 * ScaleHD() > (response == 0 ? 340 : 1100));
+            }
+            check($"portrait: restore high resolution view {response}", state.FoV == .85f && state.TiltOffset == startTilt);
+        }
         foreach (bool hasLandmarks in new[] { true, false })
         {
             float Scale() => MathF.Tan(.85f / 2) / MathF.Tan(((GameCamera*)owner)->FoV / 2);

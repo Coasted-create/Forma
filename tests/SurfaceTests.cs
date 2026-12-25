@@ -76,6 +76,7 @@ internal static class SurfaceTests
     {
         using var game = new Lumina.GameData(root, new Lumina.LuminaOptions { CacheFileResources = false, LoadMultithreaded = false });
         EquipmentFitTests.Game(game, check, proof);
+        ProbeTails(game, check);
         var samples = new List<string>();
         var races = new HashSet<string>();
         for (int i = 1; i <= 18; i++)
@@ -114,6 +115,39 @@ internal static class SurfaceTests
             var file = game.GetFile(path) ?? throw new InvalidDataException(path);
             ProbeFile(Path.GetFileName(path), file.Data, check);
         }
+    }
+
+    private static void ProbeTails(Lumina.GameData game, Action<string,bool> check)
+    {
+        int samples = 0;
+        foreach (var id in new[] { "c0701", "c0801", "c1301", "c1401", "c1501", "c1601" })
+        {
+            foreach (var type in new[] { "t0001", "t0002", "t0003", "t0004" })
+            {
+                var path = $"chara/human/{id}/obj/tail/{type}/model/{id}{type}_til.mdl";
+                if (!game.FileExists(path)) continue;
+                var data = game.GetFile(path)!.Data;
+                ProbeFile(Path.GetFileName(path),data,check);
+                var meshes = ModelDecode.DecodeLod0(MdlFile.Read(data));
+                var joints = new HashSet<string>();
+                foreach (var mesh in meshes)
+                    for (int w=0; w<mesh.Weights.Length; ++w)
+                    {
+                        if (mesh.Weights[w] <= 0 || mesh.BoneIndices[w] >= mesh.BoneNames.Length) continue;
+                        var name=mesh.BoneNames[mesh.BoneIndices[w]];
+                        if (TailChain.Named(name)) joints.Add(name);
+                    }
+                var model = new LiveModel(0,path,uint.MaxValue,0,[]);
+                var result = LiveSurface.Decode([model], p => game.GetFile(p)?.Data, CancellationToken.None);
+                check($"game tail {id}{type}: {string.Join(",",joints.Order())}, selectable surface",
+                    joints.Count >= 2 && joints.All(n => AnatomyGroups.GroupOf(n) == "tail") &&
+                    result.Models == 1 && result.Picker.Triangles > 0 && result.Anchors.Keys.Any(joints.Contains) &&
+                    result.TailWeights != null && joints.SetEquals(result.TailWeights.Keys) &&
+                    result.TailWeights.Values.All(w => w > 0 && w <= 1));
+                ++samples;
+            }
+        }
+        check($"game tails: {samples} meshes with real skin weights", samples >= 4);
     }
 
     private static void ProbeFile(string tag, byte[] data, Action<string, bool> check)

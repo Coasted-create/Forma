@@ -1,10 +1,39 @@
-# Forma 3.6.5 · Development build
+# Forma 3.7.1.1 · Development build
+
+This patch fixes a shared UI state leak when upgrading or recalibrating a face in **Layers**. Check the version at the bottom of the welcome screen. If multiple plugin windows are already faded and unresponsive, save any pending work you can, exit FFXIV normally and relaunch through XIVLauncher. Keep your settings and drafts. The assistant protocol and workspace remain on 3.7.1.
+
+## Updating the AI assistant
+
+After reloading Forma, use **Settings → AI Assistant setup → Open Codex** or **Open Claude Code**. Start a chat in the new project. Older projects can read current controls and still reject tail presets or turns above 15°. For Claude Desktop, update the server entry in setup and restart the app.
+
+Check `forma_status` for plugin and server version `3.7.1` and schema `2`. You can now [check a Shiba curl](docs/CHAT.md#tail-controls) with `validateOnly: true` before applying it. Errors identify the rejected field and its allowed range.
+
+## Tail shaping in the editor
+
+Start a new layer, then open **Sliders → Extras → Tail** and choose **Shiba curl** or **Spitz curl**. Use **Length** to shorten the tail, **Thickness** to set its width and **Fluffiness** to add volume through the middle. **Lock tail attachment** starts on. It keeps the base in place while you bend the tail. Check for intersections against the back and clothing from the side and behind.
+
+| Mode | How to shape a tail |
+|---|---|
+| Direct | Choose **Move**, grab the tail and drag across it to bend a segment. Scroll to adjust width. **Bend on drag** and **Width only** can be switched off independently. |
+| Points | Select the tail in the anatomy filter. Drag a single joint around its parent or select several points for regular group transforms. |
+| Precision | Select a joint, use the gizmo or enter its rotation. The document allows ±45°, ±60° or ±90° per axis. The default is ±90° for a compatible tail. |
+| Sculpt | Use **Pull** for bends, **Inflate** or **Shrink** for width and **Smooth** for transitions between manual edits. A mask protects downstream joints from inherited bends. |
+| Sliders | Adjust curl, radius, direction, start and tip. Expand **Bend curve** and drag the two guides or gold endpoint for a custom curve. Ctrl-click a slider to enter a value. |
+| Custom | Combine tools from those modes. Switching modes retains your layers, masks, selection and undo history. |
+
+Radius changes the spacing along the curved part. A later start leaves fewer joints to turn. A 360° setting describes accumulated rotations. The actual outline depends on the rest pose, fur weights and animation. **Spitz double curl** requires at least 660° of available rotation. Forma uses the existing skeleton and leaves the game's animation and physics systems in control.
+
+On a connected, unbranched tail Forma detects up to 32 joints. When mesh weights are available it distributes the bend through the last weighted joint. Other joints stay accessible in Precision. Saved layers retain their fitted endpoint. Choose **Refit curl to current mesh** if a changed model needs a different endpoint. The original **Bigger tail** slider and older drafts still work.
+
+**Reset tail shaping** clears these sliders and the curve on the active layer. Manual joint changes stay on the layer. Save a full Forma shape to preserve editable settings, or a Tail feature to reuse the combined result. For assistant editing, reopen **Settings → AI Assistant setup** and launch your app again to refresh the [MCP tools](docs/CHAT.md#tail-controls).
 
 ## Adaptive facial sculpting
 
 New facial slider layers use the loaded face mesh to adjust movement and scale. The eye controls can move weighted eyelids even when the eye pivots have no direct influence. Lip controls add forward movement, and cheek controls combine movement and volume. The slider range and existing safety limits are unchanged.
 
 Existing facial layers retain their original response. In **Layers**, select an unlocked, visible facial layer and choose **Upgrade to adaptive face**. Use **Undo** to compare with the original. After changing face models, **Recalibrate face** updates the selected layer. If the mesh is unavailable, the original controls remain usable.
+
+For high-detail comparisons, request the same automatic face angle twice. Forma measures the vertical camera response before optical zoom. Current views preserve the existing framing and can have fewer pixels. Assistant captures are held in memory and sent to the requesting client. Forma does not write them to a screenshot folder.
 
 Automatic face and body views fit the camera to the projected character. At a distance, Forma uses eye positions to guide zoom and verifies the face again before capture. The game HUD hides temporarily for assistant captures. Shadow correction affects only the image. Crops keep their native resolution up to 1,536 pixels on the longest side and may shrink to fit the 180,000-byte reply limit. Scenery and other players can still obscure the character.
 
@@ -93,7 +122,7 @@ Keep the existing Dalamud path when updating a development copy. After a reload,
 
 ## Quick start · Codex, Claude Code and Claude Desktop
 
-1. Extract **Forma-3.6.5-dev.zip** in full. Enable Customize+ 2.2.1.3 and add the exact path to `Forma.dll` to Dalamud’s development plugin paths. Keep only one copy active. The assistant uses PowerShell 7 and a local app under the same Windows account.
+1. Extract **Forma-3.7.1-dev.zip** in full. Enable Customize+ 2.2.1.3 and add the exact path to `Forma.dll` to Dalamud’s development plugin paths. Keep only one copy active. The assistant uses PowerShell 7 and a local app under the same Windows account.
 2. In the normal game world, open `/forma`, choose **Start live editing** or **Restore draft**, then click **AI** on the toolbar or **Settings → AI Assistant setup**. Choose your app. Enable **Assistant · automatic previews this session** for edits. Face, full body and automatic camera access are optional. Forma checks the local connection automatically.
 3. Use the button for your app. Review any project trust and Forma MCP approval prompts yourself.
 
@@ -155,7 +184,7 @@ Keep the existing Dalamud path. Stop any preview with `/forma stop`. Back up the
 
 ## Manual installation and first steps
 
-1. Extract the entire `Forma-3.6.5-dev.zip` archive. Keep `Forma.dll` and `Forma.json` together.
+1. Extract the entire `Forma-3.7.1-dev.zip` archive. Keep `Forma.dll` and `Forma.json` together.
 2. In Dalamud's experimental settings, register the **exact path to Forma.dll** once under development plugin paths. Enable only one version. Avoid using the source directory as a search path because it also contains test builds.
 3. Log in to the normal game world with Customize+ enabled. Close other previews and the Customize+ template editor. Forma leaves any detected third-party preview untouched.
 4. Open `/forma` and select **Start live editing**. Move the window beside your character. In **Sliders**, try a small hip adjustment and hold `Alt` to compare. Switch to **Direct**, hover over the nose and drag slightly while holding `Ctrl`.

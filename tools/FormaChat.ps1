@@ -2,7 +2,8 @@
 <#
   No arguments requests status. Use -Controls to list editable controls.
   Supply the exact session and revision from a recent response with -EditJson,
-  -Undo or -View Face|Body. A view returns one JSON line containing a JPEG.
+  -Undo or -View Face|Body. Include -ValidateOnly with -EditJson to check
+  the candidate without applying it. A view returns one JSON line containing a JPEG.
   Body views accept all angles. Face accepts the five front/side angles and
   optional -Feature. The default Current leaves the camera in place.
   A failed operation is never retried against a newer preview.
@@ -12,6 +13,7 @@ param(
     [Parameter(ParameterSetName = 'Status')] [switch] $Status,
     [Parameter(ParameterSetName = 'Controls')] [switch] $Controls,
     [Parameter(ParameterSetName = 'Preview')] [string] $EditJson,
+    [Parameter(ParameterSetName = 'Preview')] [switch] $ValidateOnly,
     [Parameter(ParameterSetName = 'Undo')] [switch] $Undo,
     [Parameter(ParameterSetName = 'View')] [ValidateSet('Face', 'Body')] [string] $View,
     [Parameter(ParameterSetName = 'View')]
@@ -36,7 +38,7 @@ function New-FormaRequest([string] $op, [string] $ticket) {
         $writer = [Text.Json.Utf8JsonWriter]::new($buffer)
         $writer.WriteStartObject()
         $writer.WriteString('op', $op)
-        if ($op -in 'preview', 'undo', 'view', 'image') {
+        if ($op -in 'preview', 'validate', 'undo', 'view', 'image') {
             $writer.WriteString('session', $Session)
             $writer.WriteString('revision', $Revision)
         }
@@ -46,7 +48,7 @@ function New-FormaRequest([string] $op, [string] $ticket) {
             if ($Feature) { $writer.WriteString('feature', $Feature.ToLowerInvariant()) }
         }
         if ($op -eq 'image') { $writer.WriteString('ticket', $ticket) }
-        if ($op -eq 'preview') {
+        if ($op -in 'preview', 'validate') {
             $edit = [Text.Json.JsonDocument]::Parse($EditJson)
             if ($edit.RootElement.ValueKind -ne [Text.Json.JsonValueKind]::Object -or
                 [string]::IsNullOrWhiteSpace($edit.RootElement.GetProperty('title').GetString())) {
@@ -112,6 +114,8 @@ $deadline = [Threading.CancellationTokenSource]::new($timeout)
 $result = 1
 try {
     $op = $PSCmdlet.ParameterSetName.ToLowerInvariant()
+    # A separate operation makes older plugins reject validation instead of editing.
+    if ($ValidateOnly) { $op = 'validate' }
     if (($op -eq 'undo' -and !$Undo) -or ($op -eq 'controls' -and !$Controls)) {
         throw 'Specify an enabled operation.'
     }
@@ -119,7 +123,7 @@ try {
         throw 'Specify a supported camera angle. Face accepts Current, Front, FrontLeft, FrontRight, Left or Right.'
     }
     if ($Feature -and $View -ne 'Face') { throw 'Specify -View Face for a feature close-up.' }
-    if ($op -in 'preview', 'undo', 'view') {
+    if ($op -in 'preview', 'validate', 'undo', 'view') {
         if ([string]::IsNullOrWhiteSpace($Session) -or [string]::IsNullOrWhiteSpace($Revision)) {
             throw 'Both -Session and -Revision are required. Copy them from status or -Controls.'
         }
@@ -135,6 +139,11 @@ try {
         try {
             $message = $reply.RootElement
             $ok = $message.GetProperty('ok').GetBoolean()
+            if ($ok -and $ValidateOnly -and ($message.GetProperty('op').GetString() -cne 'validate' -or
+                !$message.GetProperty('validated').GetBoolean() -or $message.GetProperty('applied').GetBoolean() -or
+                $message.GetProperty('session').GetString() -cne $Session -or $message.GetProperty('revision').GetString() -cne $Revision)) {
+                throw 'Mismatched Forma validation reply.'
+            }
             if (!$ok -or !$View) {
                 Write-Output $line
                 if ($ok) { $result = 0 }

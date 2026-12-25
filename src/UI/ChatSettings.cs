@@ -60,7 +60,7 @@ public sealed partial class SculptWindow
         }
         CharacterCrop? Bounds() => FrameCharacter(portrait == null, portrait?.Feature);
         return _plugin.Camera.Inspect(MathF.Atan2(target.X, target.Z), Direction, Enabled, Measure,
-            () => Bounds().HasValue, portrait, Bounds);
+            () => Bounds().HasValue, portrait, () => FrameCharacter(portrait == null));
     }
 
     private CharacterCrop? FrameCharacter(bool body, string? feature = null)

@@ -5,13 +5,23 @@ $directory = Join-Path ([IO.Path]::GetTempPath()) ('Forma MCP Test ' + [guid]::N
 $server = Join-Path $directory 'FormaMcp.ps1'
 $client = Join-Path $directory 'FormaChat.ps1'
 $mock = @'
-param([switch]$Status, [switch]$Controls, [string]$EditJson, [switch]$Undo,
+param([switch]$Status, [switch]$Controls, [string]$EditJson, [switch]$ValidateOnly, [switch]$Undo,
     [string]$View, [string]$Angle = 'Current', [string]$Feature, [string]$Session, [string]$Revision)
 $global:formaTestCalls++
 $response = @{ok=$true; calls=$global:formaTestCalls; session=$Session; revision=$Revision}
-if ($Status) { $response.op = 'status' }
+if ($Status) {
+    $response.op = 'status'
+    if ($global:formaTestCalls -eq 1) {
+        $response.pluginVersion = '3.7.1'
+        $response.pluginSchemaVersion = 2
+        $response.mcpHint = 'No MCP version reported.'
+    }
+}
 elseif ($Controls) { $response.op = 'controls'; $response.sliders = @('thighs') }
-elseif ($EditJson) { $response.op = 'preview'; $response.edit = ConvertFrom-Json -InputObject $EditJson }
+elseif ($EditJson) {
+    $response.op = if ($ValidateOnly) { 'validate' } else { 'preview' }
+    $response.edit = ConvertFrom-Json -InputObject $EditJson
+}
 elseif ($Undo) {
     if ($Revision -eq ('0' * 32)) { '{"ok":false,"error":"Changed revision."}'; exit 1 }
     if ($Revision -eq ('1' * 32)) { [Console]::Error.WriteLine('offline test'); exit 1 }
@@ -103,6 +113,12 @@ try {
     Assert-FormaRpc ((Send-FormaRpc 'tools/call' @{name='unknown'}).error.code -eq -32602) 'unknown tool'
     $state = Read-FormaTestText (Send-FormaRpc 'tools/call' @{name='forma_status'}).result
     Assert-FormaRpc ($state.op -eq 'status' -and $state.calls -eq 1) 'only explicit tool calls reach the sibling script'
+    Assert-FormaRpc ($state.pluginVersion -eq '3.7.1' -and $state.mcpServerVersion -eq $init.result.serverInfo.version -and
+        $state.schemaVersion -eq 2 -and $state.schemaCompatible -and !$state.mcpHint) 'independent plugin, server and schema versions'
+    $fields = $list[2].inputSchema.properties
+    Assert-FormaRpc ($fields.validateOnly.type -eq 'boolean' -and $fields.tail.properties.baseLocked.type -eq 'boolean' -and
+        $fields.tail.properties.preset.enum -contains 'shiba' -and $fields.bones.items.properties.turnDeg.items.minimum -eq -90 -and
+        $fields.bones.items.properties.turnDeg.items.maximum -eq 90) 'advertise Shiba, attachment guard, validation and ±90 envelope'
     $controls = Read-FormaTestText (Invoke-FormaTestTool 'forma_controls')
     Assert-FormaRpc ($controls.sliders[0] -eq 'thighs' -and $controls.calls -eq 2) 'controls passed through'
 
@@ -159,6 +175,38 @@ try {
         @{choose=$true}, @{variants=@($options[0])}, @{variants=$options;sliders=@{nose=0.1}},
         @{variants=@($options[0],@{title='Two';layerId='d'*32})})) {
         Assert-FormaRpc ((Invoke-FormaTestTool 'forma_preview' ($guard + @{title='Invalid'} + $invalid)).isError) 'reject malformed layer operation'
+    }
+    $pose = @{preset='shiba';lengthPct=72;curlDeg=300;spline=@(0.25,0.05,0.6,0.1,1,0)}
+    $tail = Read-FormaTestText (Invoke-FormaTestTool 'forma_preview' ($guard + @{title='Tail';tail=$pose}))
+    Assert-FormaRpc ($tail.edit.tail.preset -eq 'shiba' -and $tail.edit.tail.lengthPct -eq 72 -and $tail.edit.tail.spline.Count -eq 6) 'pass tail preset with spline'
+    $turn = Read-FormaTestText (Invoke-FormaTestTool 'forma_preview' ($guard + @{title='Tail';bones=@(@{name='n_sippo_c';turnDeg=@(0,-90,0)})}))
+    Assert-FormaRpc ($turn.edit.bones[0].turnDeg[1] -eq -90) 'pass extended rotation for plugin validation'
+    foreach($badTail in @(@{}, @{startPct=101}, @{preset='anything'}, @{unlock=$true}, @{lengthPct=54}, @{spline=@(1,2)}, @{curlDeg=721})) {
+        Assert-FormaRpc ((Invoke-FormaTestTool 'forma_preview' ($guard + @{title='Invalid';tail=$badTail})).isError) 'reject invalid tail values'
+    }
+    $legacy = Read-FormaTestText (Invoke-FormaTestTool 'forma_status')
+    Assert-FormaRpc (!$legacy.schemaCompatible -and !$legacy.pluginVersion -and $legacy.mcpHint -match 'Reload Forma') 'old plugin has a recovery hint and no invented version'
+    $shape = @{preset='shiba';lengthPct=73;thicknessPct=108;fluffPct=16;curlDeg=310;radiusPct=90;directionDeg=0;startPct=10;tipDeg=18;baseLocked=$true}
+    $checked = Read-FormaTestText (Invoke-FormaTestTool 'forma_preview' ($guard + @{title='Shiba curl';validateOnly=$true;tail=$shape}))
+    Assert-FormaRpc ($checked.op -eq 'validate' -and !$checked.edit.ContainsKey('validateOnly') -and $checked.edit.tail.Count -eq $shape.Count -and
+        $checked.edit.tail.baseLocked -and $checked.edit.tail.curlDeg -eq 310) 'validation reaches a separate operation with all tail fields intact'
+    foreach ($degrees in -30,45,90,-90) {
+        $bone = @{name='n_sippo_e';turnDeg=@(0,0,$degrees);moveMm=@(0,0,0);scalePct=@(0,0,0)}
+        $checked = Read-FormaTestText (Invoke-FormaTestTool 'forma_preview' ($guard + @{title='Shiba curl';bones=@($bone)}))
+        Assert-FormaRpc ($checked.op -eq 'preview' -and $checked.edit.bones[0].turnDeg[2] -eq $degrees) "reported rotation $degrees reaches the plugin"
+    }
+    foreach ($case in @(
+        @{data=@{tail=@{fluffPct=31}};expected='tail.fluffPct. Allowed range is -30 to 30'}
+        @{data=@{tail=@{baseLocked='false'}};expected='tail.baseLocked. Expected a boolean'}
+        @{data=@{tail=@{preset='dog'}};expected='tail.preset. Allowed values are reset, shiba'}
+        @{data=@{tail=@{foo=3}};expected='tail.foo. Unknown field'}
+        @{data=@{tail=@{spline=@(0,0,0,0,1.1,0)}};expected='tail.spline[4]. Allowed range is -1 to 1'}
+        @{data=@{bones=@(@{name='n_sippo_e';turnDeg=@(0,0,91)})};expected='bones[0].turnDeg[2]. Allowed range is -90 to 90'}
+        @{data=@{variants=@(@{title='A';tail=$shape},@{title='B';tail=@{startPct=-2}})};expected='variants[1].tail.startPct. Allowed range is 0 to 100'}
+        @{data=@{validateOnly='true';tail=$shape};expected='validateOnly. Expected a boolean'}
+    )) {
+        $bad = Invoke-FormaTestTool 'forma_preview' ($guard + @{title='Guard'} + $case.data)
+        Assert-FormaRpc ($bad.isError -and $bad.content[0].text.Contains($case.expected)) "field-specific error $($case.expected)"
     }
     $process.StandardInput.Close()
     if (!$process.WaitForExit(5000)) { throw 'Server failed to stop on EOF.' }

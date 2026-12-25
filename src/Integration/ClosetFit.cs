@@ -33,7 +33,7 @@ public sealed partial class Sculptor
             Active && Locked.Contains(p.Name)))return null;
         foreach(var locked in document.Layers.Where(l=>l.Locked))
             if(EvaluateLayer(locked).Properties().Any(p=>changes.ContainsKey(p.Name)))return null;
-        var result=LayerComposer.Compose(_base,document.Layers.Append(fit),EvaluateLayer,Supported,Config.Natural);
+        var result=ComposeLayers(document,document.Layers.Append(fit));
         ShapeCodec.ValidateBones(result);
         return result;
     }

@@ -81,7 +81,8 @@ internal static class BrushEngine
     }
 
     internal static void Stroke(Sculptor editor, ModeSettings settings, IReadOnlyDictionary<string, float> weights, Vector3 motion, float seconds,
-        Vector3? centre = null, Vector3? normal = null, IReadOnlyDictionary<string, Vector3>? skin = null)
+        Vector3? centre = null, Vector3? normal = null, IReadOnlyDictionary<string, Vector3>? skin = null,
+        Quaternion? root = null)
     {
         var points = SmartSculptService.Unique(weights, editor.Live, editor.Mirrors).ToList();
         if (settings.Brush is BrushTool.Mask or BrushTool.Unmask)
@@ -117,12 +118,16 @@ internal static class BrushEngine
                         SculptMath.ToQuaternion(local.Turn), keep)), Vector3.Lerp(Vector3.One, local.Size, keep));
                     break;
                 case BrushTool.Pull:
-                    editor.SculptMove(bone, motion * settings.Strength * weight, settings.ProtectJoints);
+                    if (settings.BendTail && editor.Tail?.Contains(bone.Name) == true)
+                        editor.BendTail(bone.Name, motion * settings.Strength * weight,settings,root ?? Quaternion.Identity);
+                    else editor.SculptMove(bone, motion * settings.Strength * weight, settings.ProtectJoints);
                     break;
                 case BrushTool.Inflate:
                 case BrushTool.Shrink:
                     var sign = settings.Brush == BrushTool.Inflate ? 1 : -1;
-                    editor.Scale(bone.Name, new Vector3(MathF.Exp(sign * weight * speed * .68f)));
+                    if (settings.RadialTail && editor.Tail?.Contains(bone.Name) == true)
+                        editor.ThickenTail(bone.Name,sign*weight*speed*.68f,settings.LockedAxes);
+                    else editor.Scale(bone.Name, new Vector3(MathF.Exp(sign * weight * speed * .68f)));
                     break;
                 case BrushTool.Smooth:
                     var value = previous![bone.Name];

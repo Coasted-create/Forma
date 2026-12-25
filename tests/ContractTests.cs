@@ -93,6 +93,15 @@ internal static class ContractTests
             var single = new TransformValue(new(.002f, 0, 0), new(0, 7, 0), Vector3.One);
             single.Write(input, "j_kosi");
             TransformValue.Identity.Write(input, "j_kubi");
+            var tail = new TransformValue(default, new(0,72,0), new(1,1,.62f));
+            tail.Write(input, "n_sippo_a");
+            var a = input["n_sippo_a"]!;
+            a["PropagateRotation"] = a["PropagateScale"] = a["ChildScaleIndependent"] = true;
+            a["ChildScaling"] = TransformValue.Json(new Vector3(.62f));
+            bool TailMatches(JObject data) => data["n_sippo_a"] is JObject bone &&
+                TransformValue.Read(bone) == tail && (bool?)bone["PropagateRotation"] == true &&
+                (bool?)bone["PropagateScale"] == true && (bool?)bone["ChildScaleIndependent"] == true &&
+                TransformValue.Vec(bone["ChildScaling"],1) == new Vector3(.62f);
             object?[] data = [ShapeCodec.Template("Form ä", input), null];
             var version = (byte)helper.GetMethod("ImportFromBase64")!.Invoke(null, data)!;
             check("actual Customize+ import decoder accepts Forma version 7", version == 7 && ((string)data[1]!).Contains("Form ä"));
@@ -103,6 +112,7 @@ internal static class ContractTests
                 (bool)output["j_kao"]!["ChildScaleIndependent"]! && (bool)output["j_kao"]!["PropagateRotation"]! &&
                 (float)output["j_kao"]!["ChildScaling"]!["X"]! == 1.2f);
             check("actual Customize+ templates support single-axis changes", TransformValue.Read(output["j_kosi"]) == single);
+            check("actual Customize+ templates retain extended tail bend and independent spacing", TailMatches(output));
             var templateManager = cp.GetType("CustomizePlus.Templates.TemplateManager", true)!;
             check("direct transfer: template manager and clone signatures match the installed build",
                 manager.GetField("_templateManager", flags)?.FieldType == templateManager &&
@@ -136,6 +146,7 @@ internal static class ContractTests
             var emitted = JsonConvert.SerializeObject(copy, new JsonSerializerSettings { DefaultValueHandling = DefaultValueHandling.Ignore });
             check("actual Customize+ omits zero components", ShapeCodec.ParseObject(emitted)["Bones"]!["j_kosi"]!["Translation"]!["Y"] == null);
             var actual = ShapeCodec.Baseline(emitted);
+            check("actual Customize+ IPC retains extended tail bend and independent spacing", TailMatches(actual));
             check("actual Customize+ IPC single-axis edits and identity", TransformValue.Read(actual["j_kosi"]) == single && TransformValue.Read(actual["j_kubi"]) == TransformValue.Identity);
             check("actual Customize+ IPC conversion round-trip retains child settings", TransformValue.Read(actual["j_kao"]) == v && (bool)actual["j_kao"]!["ChildScaleIndependent"]!);
         }

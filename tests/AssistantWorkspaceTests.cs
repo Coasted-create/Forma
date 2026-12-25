@@ -38,6 +38,9 @@ internal static class AssistantWorkspaceTests
         foreach (var (path, name) in new[] { (codex, "AGENTS.md"), (claude, "CLAUDE.md"), (desktop, "README.md") })
         {
             var instructions = File.ReadAllText(Path.Combine(path, name));
+            check($"assistant: {name} explains version checks and non-applying tail requests",
+                instructions.Contains("schemaCompatible") && instructions.Contains("validateOnly=true") &&
+                instructions.Contains("\"preset\":\"shiba\"") && instructions.Contains("baseLocked"));
             check($"assistant: {name} has all tools and only four project files", new[] {
                 "forma_status", "forma_controls", "forma_preview", "forma_view", "forma_undo" }.All(instructions.Contains) &&
                 Directory.GetFiles(path, "*", SearchOption.AllDirectories).Length == 4);

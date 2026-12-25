@@ -67,7 +67,7 @@ internal static class PluginSmokeTests
             using (var plugin = (Plugin)ctor.Invoke(ctor.GetParameters().Select(x => host.Get(x.ParameterType)).ToArray()))
             {
                 check("host: Forma identity and exact development build", plugin is IDalamudPlugin &&
-                    typeof(Plugin).Assembly.GetName().Name == "Forma" && typeof(Plugin).Assembly.GetName().Version == new Version(3, 6, 5, 0));
+                    typeof(Plugin).Assembly.GetName().Name == "Forma" && typeof(Plugin).Assembly.GetName().Version == new Version(3, 7, 1, 1));
                 check("host: one Forma command, separate settings and UI", host.Commands.Keys.SequenceEqual(["/forma"]) &&
                     Loc.Language == "de" && plugin.Config.Version == Configuration.CurrentVersion && plugin.Window.WindowName.StartsWith("Forma"));
                 check("host: only requested public Customize+ IPC calls registered", host.Readers.Count == 7 &&

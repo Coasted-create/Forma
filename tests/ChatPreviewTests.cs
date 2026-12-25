@@ -98,7 +98,22 @@ internal static class ChatPreviewTests
         s = Run(status);
         e.BeginGesture("Drag");
         check("chat: never interrupts a gesture", !Ok(Run(Request(s))) && e.InGesture);
+        var validate = Request(s).Replace("\"op\":\"preview\"","\"op\":\"validate\"");
+        check("chat: cannot validate during a gesture", !Ok(Run(validate)) && e.InGesture);
         e.EndGesture();
+        check("chat: older MCP clients receive plugin version and upgrade hint without a fabricated server version",
+            (string?)s["pluginVersion"] == AssistantWorkspace.Version && (int?)s["pluginSchemaVersion"]==2 &&
+            s["mcpServerVersion"]?.Type == JTokenType.Null && s["schemaVersion"]?.Type==JTokenType.Null &&
+            ((string?)s["mcpHint"])?.Contains("AI Assistant setup")==true);
+        host.Ipc.ReadThrows = true;
+        var denied = Run(validate);
+        host.Ipc.ReadThrows = false;
+        check("chat: failed validation never pauses or writes", !Ok(denied) && !e.Paused &&
+            host.Ipc.Sent.Count==0 && !e.CanUndo && e.Document.Snapshot()==original && (bool?)Run(status)["ready"]==true);
+        var dry = Run(validate);
+        check("chat: validation before preview keeps original guard and no undo step",
+            Ok(dry) && (bool?)dry["applied"]==false && (bool?)dry["validated"]==true &&
+            (string?)dry["revision"]==(string?)s["revision"] && host.Ipc.Sent.Count==0 && !e.CanUndo);
         var accepted = Run(Request(s));
         check("chat: one preview is queued with no immediate profile write",
             Ok(accepted) && (bool)accepted["pending"]! && host.Ipc.Sent.Count == 0 && e.History.Count == 1);
@@ -231,8 +246,9 @@ internal static class ChatPreviewTests
                         (string?)view["mime"] == "image/jpeg" && (string?)view["scope"] == "face" &&
                         Convert.FromBase64String((string)view["jpeg"]!).SequenceEqual(fake) && captures == 1 &&
                         host.Ipc.Sent.Count == writes && e.Document.Snapshot() == previous);
-                    check("chat: image-only mode rejects edits and past session tickets",
-                        !Ok(Exchange(Request(readOnly))) && !Ok(Exchange(Request(confirmed))) && !Ok(Exchange("""{"op":"controls"}""")));
+                    check("chat: image-only mode rejects edits, validation and past session tickets",
+                        !Ok(Exchange(Request(readOnly))) && !Ok(Exchange(Request(confirmed))) && !Ok(Exchange("""{"op":"controls"}""")) &&
+                        !Ok(Exchange(Request(readOnly).Replace("\"op\":\"preview\"","\"op\":\"validate\""))));
                 }
             }
         }

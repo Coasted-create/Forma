@@ -52,6 +52,23 @@ public sealed partial class Sculptor
                 foreach (var layer in doc.Layers)
                 {
                     layer.Hand = Remap(layer.Hand);
+                    if (Tail == null) layer.Tail = null;
+                    if (layer.TailEnd is { } end)
+                        layer.TailEnd = Map(end) is { } mappedEnd && Tail?.Contains(mappedEnd) == true ? mappedEnd : null;
+                    if (layer.TailSpacing != null)
+                    {
+                        var mappedSpacing = new Dictionary<string,float>(StringComparer.Ordinal);
+                        foreach (var (bone, value) in layer.TailSpacing)
+                            if (Map(bone) is { } mappedName && Tail?.Contains(mappedName) == true)
+                                mappedSpacing.Add(mappedName,value);
+                        layer.TailSpacing = mappedSpacing.Count == 0 ? null : mappedSpacing;
+                    }
+                    if (layer.TailJoints != null)
+                    {
+                        layer.TailJoints = layer.TailJoints.Select(Map).OfType<string>()
+                            .Where(n => Tail?.Contains(n) == true && layer.Hand.ContainsKey(n)).ToHashSet(StringComparer.Ordinal);
+                        if (layer.TailJoints.Count == 0) layer.TailJoints = null;
+                    }
                     foreach (var key in report.MissingSliders)
                     {
                         layer.Sliders.Remove(key);

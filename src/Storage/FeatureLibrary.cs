@@ -68,6 +68,7 @@ public sealed partial class Sculptor
         var destination = FeatureLibrary.Filter(ShapeCodec.ParseObject(source.Output), area);
         ShapeCodec.ValidateBones(destination);
         var layer = LayerComposer.Difference(ShapeCodec.CleanName(source.Name + " / " + area), before, destination);
+        if (area == "tail") RestoreTailDelta(layer,before,destination,true);
         foreach (var p in layer.Hand.Properties().ToArray())
         {
             var value = TransformValue.Read(p.Value);
@@ -75,8 +76,14 @@ public sealed partial class Sculptor
                 value.Size.X <= 0 || value.Size.Y <= 0 || value.Size.Z <= 0) layer.Hand.Remove(p.Name);
             else if (p.Value is JObject delta)
             {
-                // A feature transfer must not turn on propagation into descendants.
+                // Never import arbitrary propagation flags from a feature.
+                // Valid tail spacing and rotations are rebuilt on the live chain.
                 delta.Remove("Options");
+                if (BasePinned(p.Name))
+                {
+                    value = value with { Move=default };
+                    value.Write(layer.Hand,p.Name);
+                }
                 if (value == TransformValue.Identity) layer.Hand.Remove(p.Name);
             }
         }
@@ -88,7 +95,7 @@ public sealed partial class Sculptor
         if (source.Feature == null) return Compose(DocumentOf(source));
         var before = Compose();
         var layer = FeatureDelta(source, source.Feature, before);
-        return LayerComposer.Compose(_base, Document.Layers.Append(layer), EvaluateLayer, Supported, Config.Natural);
+        return ComposeLayers(Document,Document.Layers.Append(layer));
     }
 
     internal bool MixFeature(SculptShape source, string area, float amount)

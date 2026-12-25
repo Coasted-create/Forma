@@ -137,6 +137,13 @@ internal static class CharacterFramingTests
             Contains(tailed, "n_sippo_e") && anchor.X - 365 - tailed.Uv0.X * size.X is > 60 and < 110 &&
             anchor.Y - 78 - tailed.Uv0.Y * size.Y is > 20 and < 55 && Contains(tailed, "j_te_l"));
         check("framing: optional body details never expand the portrait", Frame() == faceOnly);
+        for (int i=0; i<5; ++i)
+            rig[TailTests.Name(i)] = rig[TailTests.Name(i)] with { Parent=i==0 ? "j_kosi" : TailTests.Name(i-1) };
+        Add("iv_tail_6",-450,446);
+        rig["iv_tail_6"] = rig["iv_tail_6"] with { Parent="n_sippo_e" };
+        check("framing: body follows a connected custom tip without changing face bounds",
+            Frame(true) is { } longer && Contains(longer,"iv_tail_6") && Frame()==faceOnly);
+        rig.Remove("iv_tail_6");
         Add("n_sippo_e", -190, 433);
         check("framing: curled tail includes outer bend", Frame(true) is { } curl && Contains(curl, "n_sippo_d"));
         Add("n_sippo_e", -1260, 433);

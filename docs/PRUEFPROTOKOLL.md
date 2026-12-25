@@ -1,4 +1,14 @@
-# Test report · Forma 3.6.0
+# Test report · Forma 3.7.1.1
+
+The native ImGui tests compare the disabled state, item flags, opacity and style stacks before and after each main window draw. They click the adaptive face button on a locked layer and while mesh data is missing, then upgrade and recalibrate a simulated face. An independent window must still accept clicks after each edit. These tests run outside the game.
+
+The bridge regression test launches PowerShell using the wizard-generated Codex configuration and the scripts embedded in the DLL. It redirects the client to a unique test pipe. The editor runs against a simulated actor and an in-memory scaling provider. It checks version reporting, schema discovery, Shiba preset validation, the reported tip turns, attachment protection, per-joint limits, stale revisions, preview delivery and undo. The separate MCP protocol suite checks invalid fields, ranges, validation routing and older plugin detection. See `validation.json` in the archive for the run associated with each binary.
+
+The attachment tests exercise a legacy layer with a translated and rotated root, an existing profile, partial strength, layer reordering, a hidden layer and a curl on the same layer. They also check a tail already shortened with older controls, including rejection of excessive cumulative scaling and restoration after undo.
+
+The [in-game checklist](IN_GAME_TEST.md) covers the separate live and visual tests. Running the isolated suite leaves the player's session untouched.
+
+## Historical results for 3.6.0
 
 ## December 21, 2026
 

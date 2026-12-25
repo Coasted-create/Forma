@@ -6,6 +6,7 @@ namespace Forma;
 
 public sealed partial class SculptWindow
 {
+    private static readonly string BuildVersion = typeof(Plugin).Assembly.GetName().Version!.ToString();
     private enum Panel { Tools, Layers, Presets, Variations, History, Reference, Studio, Camera, Designer, Guide, Settings }
     private Panel _panel;
     private EditorModeManager Modes => _plugin.Modes;
@@ -72,7 +73,8 @@ public sealed partial class SculptWindow
             return;
         }
         var newRig = _missingRig > 0 || _sessionCharacter != current.ContentId ||
-            bones.Count != Sculptor.Live.Count || bones.Keys.Any(k => !Sculptor.Live.ContainsKey(k));
+            bones.Count != Sculptor.Live.Count ||
+            bones.Any(p => !Sculptor.Live.TryGetValue(p.Key,out var last) || last.Parent != p.Value.Parent);
         _missingRig = 0;
         _sessionCharacter = current.ContentId;
         if (newRig) _surface.Clear();
@@ -91,6 +93,7 @@ public sealed partial class SculptWindow
         }
         Sculptor.Live = bones;
         Sculptor.FaceWeights = _surface.Current?.FaceWeights;
+        Sculptor.ObserveTailMesh(_surface.Current?.TailWeights);
         Sculptor.ObserveFaceEdit();
         Sculptor.BodyFamilies = _surface.Current?.BodyFamilies ?? [];
         Sculptor.SkinFamilies = _surface.Current?.SkinFamilies ?? [];
@@ -528,6 +531,6 @@ public sealed partial class SculptWindow
     private static string Short(string text, int max) => text.Length <= max ? text : text[..(max - 1)] + "…";
     private static void Credits()
     {
-        Wrapped(Theme.Faint, Loc.T("Forma 3.6 · Based on Sculpt+ by Coasted-create and contributors. Bone names from Customize+. Apache 2.0."));
+        Wrapped(Theme.Faint, Loc.F("Forma {0} · Based on Sculpt+ by Coasted-create and contributors. Bone names from Customize+. Apache 2.0.", BuildVersion));
     }
 }

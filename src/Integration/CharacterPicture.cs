@@ -76,7 +76,7 @@ internal static class CharacterPicture
 
         int longest = Math.Max(width, height);
         int side = Math.Min(MaxSide, longest);
-        var props = new Dictionary<string, object> { ["ImageQuality"] = .94f };
+        var props = new Dictionary<string, object>();
         int targetWidth = (width * side + longest / 2) / longest;
         int targetHeight = (height * side + longest / 2) / longest;
         var spec = RawImageSpecification.Rgba32(targetWidth, targetHeight);
@@ -91,8 +91,12 @@ internal static class CharacterPicture
             ? await plugin.Textures.CreateFromRawAsync(info, pixels, "Forma.Character.Light", token).ConfigureAwait(false)
             : null;
         var original = lit ?? shot;
-        for (int attempt = 0; attempt < 5 && side >= 8; attempt++, side = side * 3 / 4)
+        // Prefer a second encode at full resolution over immediately losing
+        // 44% of the pixels to a resize. Keep existing client byte limits.
+        for (int attempt = 0; attempt < 6 && side >= 8; attempt++)
         {
+            if (attempt > 1) side = side * 3 / 4;
+            props["ImageQuality"] = attempt == 0 ? .97f : .91f;
             token.ThrowIfCancellationRequested();
             int w = Math.Max(1, (width * side + longest / 2) / longest);
             int h = Math.Max(1, (height * side + longest / 2) / longest);

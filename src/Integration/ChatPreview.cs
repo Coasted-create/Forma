@@ -49,6 +49,7 @@ internal sealed class ChatPreview(Sculptor editor, bool editAccess = true, Chara
                         .ToString(Newtonsoft.Json.Formatting.None);
                 case "status":
                 case "controls": Fields(root, "op"); break;
+                case "validate":
                 case "preview": Fields(root, "op", "session", "revision", "edit"); break;
                 case "undo": Fields(root, "op", "session", "revision"); break;
                 case "view": Fields(root, "op", "session", "revision", "scope", "angle", "feature"); break;
@@ -59,7 +60,7 @@ internal sealed class ChatPreview(Sculptor editor, bool editAccess = true, Chara
             bool settled = !editor.InGesture && !editor.Evolving && !editor.Blending && !editor.PreviewPending &&
                 !editor.ShowOriginal && editor.Compare == null && !editor.AwaitingFaceFrames;
             bool ready = editAccess && editor.Editable && settled && views?.Turning != true;
-            if (op is "preview" or "undo" or "view" or "image")
+            if (op is "validate" or "preview" or "undo" or "view" or "image")
             {
                 if (Text(root, "session") != _session || Text(root, "revision") != _token)
                     return Error("The session or document changed. Read the current status first.");
@@ -76,6 +77,17 @@ internal sealed class ChatPreview(Sculptor editor, bool editAccess = true, Chara
                 return error == null ? view.ToString(Newtonsoft.Json.Formatting.None) : Error(error);
             }
             if (!editAccess && op != "status") return Error("Only character views are enabled.");
+            if (op == "validate")
+            {
+                if (!ready) return Error("Finish the current edit or comparison first.");
+                var result = new JObject
+                {
+                    ["ok"] = true, ["op"] = op, ["session"] = _session, ["revision"] = _token,
+                    ["validated"] = true, ["applied"] = false
+                };
+                var issue = editor.ValidateAssistant(ParseEdit(root.GetProperty("edit")), result);
+                return issue == null ? result.ToString(Newtonsoft.Json.Formatting.None) : Error(issue);
+            }
             if (op is "preview" or "undo")
             {
                 if (!ready) return Error("Finish the current edit or comparison first.");
@@ -116,6 +128,16 @@ internal sealed class ChatPreview(Sculptor editor, bool editAccess = true, Chara
                 ["layers"] = editor.Document.Layers.Count, ["layerLimit"] = LayerDocument.Limit,
                 ["temporary"] = editor.Preview.Owned.HasValue
             };
+            if (op == "status")
+            {
+                reply["pluginVersion"] = AssistantWorkspace.Version;
+                reply["pluginSchemaVersion"] = 2;
+                // Only the calling MCP process knows its own version. Old servers
+                // relay these fields unchanged, so their users still get recovery steps.
+                reply["mcpServerVersion"] = null;
+                reply["schemaVersion"] = null;
+                reply["mcpHint"] = "No MCP version reported. If using MCP, reopen your assistant from Forma's AI Assistant setup and start a fresh chat in the new project.";
+            }
             if (op == "controls")
             {
                 editor.DescribeAssistantLayers(reply);
@@ -134,16 +156,20 @@ internal sealed class ChatPreview(Sculptor editor, bool editAccess = true, Chara
                     if (targets.Length > 0 && !targets.Any(editor.Locked.Contains)) sliders.Add(slider.Key);
                 }
                 var bones = new JArray();
+                var limits = new JObject();
                 foreach (var name in editor.Live.Keys.Order(StringComparer.Ordinal))
                 {
                     if (name == "n_root" || !ShapeCodec.IsBone(name)) continue;
                     var item = new JObject { ["name"] = name, ["group"] = AnatomyGroups.GroupOf(name) };
+                    item["limits"] = editor.DescribeLimits(name,limits);
                     if (editor.Locked.Contains(name)) item["masked"] = true;
-                    if (SculptBones.MirrorOf(name) is { } twin && editor.Live.ContainsKey(twin)) item["twin"] = twin;
+                    if (editor.Tail?.Contains(name) != true && SculptBones.MirrorOf(name) is { } twin && editor.Live.ContainsKey(twin))
+                        item["twin"] = twin;
                     bones.Add(item);
                 }
                 reply["sliders"] = sliders;
                 reply["bones"] = bones;
+                reply["boneLimits"] = limits;
             }
             if (op is "status" or "controls") editor.RecordAssistantContact(_session);
             return reply.ToString(Newtonsoft.Json.Formatting.None);
@@ -157,8 +183,8 @@ internal sealed class ChatPreview(Sculptor editor, bool editAccess = true, Chara
 
     private static AssistantEdit ParseEdit(JsonElement data, bool variant = false)
     {
-        if (variant) Fields(data, "title", "sliders", "bones", "strength");
-        else Fields(data, "title", "sliders", "bones", "strength", "layerId", "replace", "choose", "variants", "relative", "adaptFace");
+        if (variant) Fields(data, "title", "sliders", "bones", "strength","tail");
+        else Fields(data, "title", "sliders", "bones", "strength", "layerId", "replace", "choose", "variants", "relative", "adaptFace","tail");
         var sliders = new Dictionary<string, float>(StringComparer.Ordinal);
         if (data.TryGetProperty("sliders", out var values))
             foreach (var p in values.EnumerateObject()) sliders.Add(p.Name, p.Value.GetSingle());
@@ -180,7 +206,8 @@ internal sealed class ChatPreview(Sculptor editor, bool editAccess = true, Chara
             ? items.EnumerateArray().Select(v => ParseEdit(v, true)).ToArray() : null;
         return new(Text(data, "title"), sliders, bones, id, strength, replace, choose, variants,
             data.TryGetProperty("relative", out var rel) && rel.GetBoolean(),
-            data.TryGetProperty("adaptFace", out var adapt) && adapt.GetBoolean());
+            data.TryGetProperty("adaptFace", out var adapt) && adapt.GetBoolean(),
+            data.TryGetProperty("tail", out var tail) ? TailRequest.Parse(tail) : null);
     }
 
     private static string Text(JsonElement obj, string key) => obj.GetProperty(key).GetString() ?? throw new InvalidDataException();

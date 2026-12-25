@@ -1,8 +1,8 @@
-# Forma 3.6.0-dev · Codex, Claude Code and Claude Desktop
+# Forma 3.7.1-dev · Codex, Claude Code and Claude Desktop
 
 ## Quick start
 
-Extract `Forma-3.6.0-dev.zip` and follow the [installation instructions](../README.md#manual-installation-and-first-steps). Install PowerShell 7 and sign in to your chosen app on the same PC under the same Windows account. Forma needs no login credentials.
+Extract `Forma-3.7.1-dev.zip` and follow the [installation instructions](../README.md#manual-installation-and-first-steps). Install PowerShell 7 and sign in to your chosen app on the same PC under the same Windows account. Forma needs no login credentials.
 
 1. Open `/forma`, choose **Start live editing** or **Restore draft**, then open **Settings → AI Assistant setup**.
 2. Select your app and grant only the permissions you want. **Assistant · automatic previews this session** enables editing. **Share face on request** allows images. Full-body views and automatic angles are optional.
@@ -44,6 +44,9 @@ Share only the original ZIP. Workspaces contain machine-specific paths. Each per
 
 ## Troubleshooting
 
+- **Old tail tools.** A project created by Forma 3.6 can read the new `forma_controls` response while its own PowerShell server still rejects `tail` and rotations beyond ±15°. Reload Forma in Dalamud, enable assistant editing and use **Settings → AI Assistant setup → Open Codex** or **Open Claude Code**. Start in the newly prepared project. A new chat in the old folder can still launch the old server. For Claude Desktop, update its entry using the wizard and restart the app.
+- **Check both versions.** For this build, `forma_status` through MCP should show `pluginVersion` and `mcpServerVersion` both equal to `3.7.1`, `schemaVersion` and `pluginSchemaVersion` both equal to `2`, and `schemaCompatible: true`. A missing server version means the caller did not supply it. The direct PowerShell client has no MCP server and leaves these fields null. An older plugin may omit the version entirely.
+- **Correct versions, stale tool list.** Check `tools/list` for `forma_preview.tail` and `validateOnly`. If missing, reconnect the MCP server and start a fresh chat in the new project. Restart the host app if it still shows the old list. For a manually configured server, replace **both** scripts from the same package and restart that server. Reloading the game plugin alone leaves existing PowerShell processes running.
 - **Missing PowerShell.** Check that PowerShell 7's `pwsh.exe` is available. Windows PowerShell 5.1 is insufficient.
 - **Local check fails.** Start live editing, grant at least one permission and run only one copy of Forma.
 - **Local check passes but tools are missing.** Check project trust and MCP status in the app. Use **Manual setup** to open the specified project in Codex or Claude Code. Check the Claude Desktop entry and restart the app completely. A browser-only session on another PC cannot reach this local connection.
@@ -105,10 +108,10 @@ Editing requires an open live session. Requests may fail or expire while typing,
 
 | Tool | Purpose |
 |---|---|
-| `forma_status` | Check session, document revision, readiness and permissions. |
+| `forma_status` | Check plugin and MCP versions, schema compatibility, session, revision, readiness and permissions. |
 | `forma_controls` | List available sliders, bones and masks. |
 | `forma_view` | Receive an authorized image directly via MCP. |
-| `forma_preview` | Create a layer, refine an authorized layer or compare variants. |
+| `forma_preview` | Create a layer, refine an authorized layer or compare variants. Use `validateOnly: true` to check a proposed edit without applying it. |
 | `forma_undo` | Undo the last unchanged chat step. |
 
 Views, previews and undo require current `session` and `revision` values. After an edit, confirm completion with a fresh status showing the same session, returned revision and `pending=false`.
@@ -144,12 +147,60 @@ Each request is one UTF-8 line of up to 16,384 bytes. `title` names the new laye
 | Field | Meaning |
 |---|---|
 | `name` | Required name from the current control list |
-| `moveMm` | Body axes in lateral, upward and forward order. Maximum per axis is 5 mm for the face or 20 mm for the body. |
-| `turnDeg` | Local rotation around Y, X and Z, up to ±15 degrees each |
+| `moveMm` | Body axes in lateral, upward and forward order. Maximum per axis is 5 mm for the face or 20 mm for the body. A pinned tail root permits zero movement. |
+| `turnDeg` | Local rotation around Y, X and Z. The normal limit is ±15° per axis. Connected tail joints use the document limit of ±45°, ±60° or ±90°. |
 | `scalePct` | Relative local X, Y and Z scale, up to ±20% each |
 | `mirror` | Set `true` to mirror onto the matching counterpart. Defaults to `false`. Editor symmetry stays unchanged. |
 
 An invalid, protected or unavailable control rejects the entire request. Normal combined-result limits and the 32-layer cap still apply.
+
+## Tail controls
+
+Open the [updated assistant project](#troubleshooting) and grant editing access. Body sharing is optional for a visual check. To check a Shiba curl, read `forma_controls` and confirm `ready`, `tail.available`, `tail.editable` and `shiba` in `tail.presets`.
+
+Replace the two placeholders with the current 32-character values from that reply and call `forma_preview`.
+
+```json
+{
+  "session": "<session>",
+  "revision": "<revision>",
+  "title": "Shiba curl",
+  "validateOnly": true,
+  "tail": { "preset": "shiba", "baseLocked": true }
+}
+```
+
+Expect `validated: true`, `applied: false` and the same revision. Forma performs the same rig, permission, layer and ownership checks on a candidate document and discards it. No undo step, image or profile write is created. The direct client supports `-ValidateOnly` with `-EditJson`. Validation uses a separate pipe operation so an older plugin rejects it safely.
+
+The Shiba preset requests 73% length, 108% thickness, 16% fluff, 310° curl, 90% radius, 0° direction, a 10% start and 18° tip curl. The reply includes `tailFit` before blending and `plannedTailTurnDeltaDeg` for changed joints after blending. These are calculated profile changes. Animations and mesh weights can affect the visible result.
+
+**Already shortened the tail on another layer?** The default preset shortens it again. If a combined scale or angle limit would be exceeded, try the following `tail` object with the same validation request. It keeps existing segment spacing, spreads the bend across the full chain and skips extra tip rotation. Check `plannedTailAttachmentShiftMm` for the expected displacement of the locked base, normally 0 mm.
+
+```json
+{
+  "preset": "shiba",
+  "baseLocked": true,
+  "lengthPct": 100,
+  "radiusPct": 100,
+  "startPct": 0,
+  "tipDeg": 0
+}
+```
+
+To apply a temporary preview once requested, omit `validateOnly` while the session and revision still match. If either changed, inspect the current state again. To check a single joint instead, replace the entire `tail` entry with `"bones": [{"name": "n_sippo_e", "turnDeg": [0, 0, -30]}]`. The server accepts rotations within ±90°. Forma enforces each joint's current limit, mask and combined pose. For example, a 61° turn on a joint capped at 60° identifies `bones[0].turnDeg[2]` and the allowed range.
+
+| Field | Range and effect |
+|---|---|
+| `preset` | Choose a listed key, or use `reset` to restore neutral shaping. A preset replaces this layer's tail settings before explicit values apply. |
+| `baseLocked` | `true` protects the attachment for this edit. `false` requires the attachment to be unlocked already. Omit to use the editor lock. This field never changes the saved lock. |
+| `lengthPct`, `thicknessPct`, `fluffPct` | 55–145, 65–140 and −30–30. Neutral values are 100, 100 and 0. |
+| `curlDeg`, `startPct` | Signed total bend up to the reported maximum, capped at 720°. Starting later along the tail (0–100%) reduces capacity. |
+| `radiusPct`, `directionDeg`, `tipDeg` | 70–130% curved segment spacing, −180° to 180° around the tail and ±90° extra tip bend. Zero direction bends up, ±90° sideways. |
+| `spline` | Six numbers from −1 to 1 for two cubic Bézier guides and the tip, ordered as x1, y1, x2, y2, x3, y3. The base is fixed at the origin. Changes in tangent add to the curl. |
+
+Use `layerId` to refine a managed layer. Omitted values stay unchanged unless you specify a preset or replace the layer. Use `strength: 0` with a layer ID and title to mute the complete layer. Tail controls are absolute within each layer. They support alternatives and share undo with manual edits.
+
+For individual bones, resolve each `bones[].limits` key in `boneLimits`. Read `tail.bones` for current joint margins and maximum direct mesh weights. A joint with zero direct weight can still move a weighted descendant. A null weight means mesh information is unavailable. The layer's `tailFit` reports planned curl, tip, saturation and joint angles before strength and other layers. `appliedTurnDeltaDeg` describes the composed Customize+ profile. Confirm the visible result separately with a permitted body view. The assistant cannot change the user’s attachment lock or rotation limit.
 
 ## Checking live facial changes
 

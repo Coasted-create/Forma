@@ -136,19 +136,53 @@ internal static unsafe class UiTests
             if (shots != null) Directory.CreateDirectory(shots);
             int width = 550, height = 780;
             ImDrawListPtr background = default;
+            bool drawSibling = false;
+            bool parentDisabled = false;
+            int siblingClicks = 0;
+            Vector2 siblingButton = default;
+            static (int Disabled, int Items, ImGuiItemFlags Flags, float Alpha, int Vars, int Colors) SharedState()
+            {
+                var g = ImGui.GetCurrentContext();
+                return (g.DisabledStackSize, g.ItemFlagsStack.Size, g.CurrentItemFlags, ImGui.GetStyle().Alpha,
+                    g.StyleVarStack.Size, g.ColorStack.Size);
+            }
             int Frame(string? file = null)
             {
-                io.DisplaySize = new(interactive ? 1260 : width + 16, height + 16);
+                io.DisplaySize = new(interactive || drawSibling ? 1260 : width + 16, height + 16);
                 ImGui.NewFrame();
+                var incoming = SharedState();
                 window.PreDraw();
                 ImGui.SetNextWindowPos(new(8, 8));
                 ImGui.SetNextWindowSize(new(width, height));
                 ImGui.Begin("Forma###FormaMain", ImGuiWindowFlags.NoCollapse);
-                if (e.Active && interactive) window.DrawInteractive(new(e.Live), Theme.S);
+                if (parentDisabled)
+                {
+                    ImGui.BeginDisabled();
+                    try
+                    {
+                        var parent = SharedState();
+                        window.DrawPanels(new(e.Live), Theme.S);
+                        if (parent != SharedState()) throw new InvalidOperationException("Forma changed the parent disabled state.");
+                    }
+                    finally { ImGui.EndDisabled(); }
+                }
+                else if (e.Active && interactive) window.DrawInteractive(new(e.Live), Theme.S);
                 else if (e.Active) window.DrawPanels(new(e.Live), Theme.S);
                 else window.Draw();
                 ImGui.End();
                 window.PostDraw();
+                var outgoing = SharedState();
+                if (incoming != outgoing)
+                    throw new InvalidOperationException($"Forma leaked shared ImGui state in {nav.GetValue(window)}. Before {incoming}, after {outgoing}");
+                if (drawSibling)
+                {
+                    ImGui.SetNextWindowPos(new(800, 8));
+                    ImGui.SetNextWindowSize(new(300, 180));
+                    ImGui.Begin("Independent window");
+                    if (ImGui.Button("Test input")) siblingClicks++;
+                    siblingButton = (ImGui.GetItemRectMin() + ImGui.GetItemRectMax()) * .5f;
+                    ImGui.End();
+                }
                 background = ImGui.GetBackgroundDrawList();
                 ImGui.Render();
                 var draw = ImGui.GetDrawData().Handle;
@@ -212,7 +246,7 @@ internal static unsafe class UiTests
                                 _ => AssistantOutcome.Desktop
                             };
                             typeof(SculptWindow).GetField("_assistantLaunch", Private)!.SetValue(window, index == 1 ? null :
-                                Task.FromResult(new AssistantLaunch($@"C:\Users\Player\AppData\Local\Forma\Assistant\{app}-3.6.5",
+                                Task.FromResult(new AssistantLaunch($@"C:\Users\Player\AppData\Local\Forma\Assistant\{app}-3.7.1",
                                     outcome, app == AssistantApp.ClaudeDesktop ? DesktopInstall.Installed : null)));
                             Frame();
                             ok &= Frame($"{language}-{width}-Assistant-{app}-{index}") > 400;
@@ -548,8 +582,102 @@ internal static unsafe class UiTests
             {
                 if (shots != null) UiRenderer.Save(ImGui.GetDrawData().Handle, atlases, w, h, Path.Combine(shots, name + ".png"));
             });
+            e.ResetAll();
+            TailTests.Attach(e,5,true);
+            nav.SetValue(window, Enum.ToObject(nav.FieldType, 0));
+            viewport.Zoom = 1;
+            viewport.LimitToPatch = false;
+            config.Language = "en";
+            p.ApplyLanguage();
+            width = 720;
+            height = 850;
+            interactive = true;
+            Property(overlay, "Current", new LiveSurface.Result(new SurfacePicker(), 0, 1, [], 1));
+            typeof(SculptWindow).GetMethod("Select",Private)!.Invoke(window,["n_sippo_c",false]);
+            var tailBefore = e.Document.Snapshot();
+            foreach (var mode in Enum.GetValues<EditorMode>())
+            {
+                config.For(mode).Groups = ["tail"];
+                p.Modes.Switch(mode);
+                Frame();
+                check("UI: tail in " + mode, Frame("Tail-" + mode) > 400 && e.Document.Snapshot() == tailBefore);
+            }
+            p.Modes.Switch(EditorMode.Points);
+            config.For(EditorMode.Points).MultiSelect = false;
+            config.For(EditorMode.Points).Operation = Operation.Move;
+            Frame();
+            Drag(1060,600,0,-12);
+            check("input: tail point drag orbits its parent without translating the joint",
+                e.Get("n_sippo_b").Turn.Length() > 1 && e.Get("n_sippo_c").Move == Vector3.Zero && !e.InGesture);
+            e.ResetAll();
+            p.Modes.Switch(EditorMode.Direct);
+            config.For(EditorMode.Direct).Operation = Operation.Move;
+            Frame();
+            Drag(1060,600,0,14);
+            check("input: Direct bends a tail joint without exposing points", e.Get("n_sippo_b").Turn.Length() > 1 &&
+                e.Get("n_sippo_c").Move == Vector3.Zero && !e.InGesture);
+            e.ResetAll();
+            p.Modes.Switch(EditorMode.Sliders);
+            height = 1410;
+            Frame(); Frame();
+            var beforeLength = e.Document.Snapshot();
+            Drag(310,673,-35,0);
+            check("input: tail length is a single undoable slider gesture", e.Layer.Tail is { LengthPct:<95, ThicknessPct:100 } &&
+                !e.InGesture);
+            if (e.Layer.Tail != null) e.Undo();
+            check("input: undo tail length", beforeLength == e.Document.Snapshot());
+            e.SetTail(TailShape.Presets[0].Shape);
+            Frame(); Frame("Tail-Shiba");
+            Click(191,858);
+            Frame(); Frame("Tail-Curve");
+            var beforeCurve = e.Document.Snapshot();
+            Drag(527,950,12,-31);
+            check("input: dragging a bend curve handle adds a spline to the current tail pose",
+                e.Layer.Tail is { CurlDeg:310,Spline.Y1:>0 } && !e.InGesture);
+            if (e.Layer.Tail?.Spline != null) e.Undo();
+            check("input: curve undo restores preset",beforeCurve==e.Document.Snapshot());
+            config.Language = "de";
+            p.ApplyLanguage();
+            width = 460;
+            Frame(); Frame("Tail-Narrow");
+            config.Language = "en";
+            p.ApplyLanguage();
+            width = 720;
+            e.ResetAll();
+            height = 850;
             Click(367, 89);
             check("UI: emergency button exits session", !e.Active && host.Ipc.Temporary == null);
+
+            // A successful adaptation swaps the document and exits Layers immediately.
+            // Exercise the real mouse path and draw a second plugin window in the same context.
+            interactive = false;
+            drawSibling = true;
+            if (!e.Start()) throw new InvalidOperationException(e.Note);
+            e.AddLayer("Details");
+            e.FaceWeights = null;
+            e.SetSlider("nose", .15f);
+            nav.SetValue(window, Enum.Parse(nav.FieldType, "Layers"));
+            Frame(); Frame();
+            Click(210, 526);
+            check("UI: face upgrade waits for weights", e.Layer.FaceWeightsV1 == null);
+            e.FaceWeights = new Dictionary<string, float> { ["j_f_hana"] = .5f, ["j_f_uhana"] = .9f };
+            e.Layer.Locked = true;
+            Click(210, 526);
+            check("UI: locked layer denies face upgrade", e.Layer.FaceWeightsV1 == null);
+            e.Layer.Locked = false;
+            parentDisabled = true;
+            Click(210, 526);
+            check("UI: active layer respects a disabled parent", e.Layer.FaceWeightsV1 == null);
+            parentDisabled = false;
+            Click(210, 526);
+            check("UI: adaptive face upgrade restores shared ImGui state", e.Layer.FaceWeightsV1?.GetValueOrDefault("j_f_hana") == .5f);
+            Click(siblingButton.X, siblingButton.Y);
+            check("UI: sibling accepts clicks after face upgrade", siblingClicks == 1);
+            e.FaceWeights = new Dictionary<string, float> { ["j_f_hana"] = .95f, ["j_f_uhana"] = .2f };
+            Click(210, 526);
+            check("UI: recalibration restores shared ImGui state", e.Layer.FaceWeightsV1?.GetValueOrDefault("j_f_hana") == .95f);
+            Click(siblingButton.X, siblingButton.Y);
+            check("UI: sibling accepts clicks after recalibration", siblingClicks == 2);
             e.Stop();
         }
         finally { Icons.IconFont = original; Loc.SetLanguage(lang); ImGui.DestroyContext(ctx); }

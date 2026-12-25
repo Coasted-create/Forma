@@ -243,7 +243,9 @@ try
 ClosetBridgeTests.Run(Check, scratch.FullName);
     StudioWorkflowTests.Run(Check, scratch.FullName);
     ChatPreviewTests.Run(Check, scratch.FullName, args);
+    if (args.Contains("--pipe")) McpBridgeTests.Run(Check, scratch.FullName);
     AdaptiveFaceTests.Run(Check, scratch.FullName);
+    TailTests.Run(Check,scratch.FullName);
     AssistantWorkspaceTests.Run(Check, scratch.FullName, args);
     ClaudeDesktopSetupTests.Run(Check, scratch.FullName);
     AssistantMcpFlowTests.Run(Check, scratch.FullName, args);

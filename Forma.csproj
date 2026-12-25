@@ -12,8 +12,8 @@
     <RootNamespace>Forma</RootNamespace>
     <Authors>Forma contributors</Authors>
     <Description>Forma live character editor. Based on Sculpt+ by Coasted-create and contributors.</Description>
-    <Version>3.6.5.0</Version>
-    <InformationalVersion>3.6.5</InformationalVersion>
+    <Version>3.7.1.1</Version>
+    <InformationalVersion>3.7.1.1</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Deterministic>true</Deterministic>
     <PathMap>$(MSBuildProjectDirectory)=/_/Forma</PathMap>

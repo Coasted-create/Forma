@@ -12,7 +12,9 @@ public sealed partial class Sculptor
         var target = ShapeCodec.ParseObject(shape.Output);
         ShapeCodec.ValidateBones(target);
         var document = new LayerDocument();
-        document.Add(LayerComposer.Difference(shape.Name, _base, target));
+        var layer = LayerComposer.Difference(shape.Name, _base, target);
+        RestoreTailDelta(layer,_base,target,false);
+        document.Add(layer);
         document.Validate();
         return document;
     }
@@ -28,10 +30,13 @@ public sealed partial class Sculptor
             return cached.Report;
         var document = shape.Document.Length == 0 ? null : LayerDocument.Parse(shape.Document);
         var names = document == null ? ShapeCodec.ParseObject(shape.Output).Properties().Select(p => p.Name) :
-            document.Layers.SelectMany(l => l.Hand.Properties().Select(p => p.Name).Concat(l.Exclusions.Values.SelectMany(held => held.Keys))).Concat(document.Masks);
+            document.Layers.SelectMany(l => l.Hand.Properties().Select(p => p.Name)
+                .Concat(l.TailSpacing?.Keys.AsEnumerable() ?? []).Concat(l.Exclusions.Values.SelectMany(held => held.Keys))).Concat(document.Masks);
         var missingBones = names.Where(name => !Supported(name)).Distinct().Order().ToArray();
         var requested = document?.Layers.SelectMany(l => l.Sliders.Keys.Concat(l.Exclusions.Keys)).ToHashSet() ?? [];
         var missingSliders = Sliders.Where(s => requested.Contains(s.Key) && !Live.Keys.Any(s.Has)).Select(s => s.Key).ToArray();
+        if (Tail == null && document?.Layers.Any(l => l.HasTail) == true)
+            missingSliders = [..missingSliders,"tailShape"];
         var report = new RigCompatibility(missingBones, missingSliders);
         _lastCompatibility = (shape.Id, shape.Revision, _rigVersion, report);
         return report;
@@ -238,6 +243,7 @@ public sealed partial class Sculptor
         if (_blendFrom == null || _blendTo == null || _blendLayer != Layer || !Editable) return;
         t = Math.Clamp(t, -.5f, 1.5f);
         var delta = LayerComposer.Difference(Layer.Name, _blendFrom, _blendTo, true);
+        RestoreTailDelta(delta,_blendFrom,_blendTo,true,true);
         var hand = new JObject();
         foreach (var p in delta.Hand.Properties())
         {
@@ -247,6 +253,9 @@ public sealed partial class Sculptor
             if (t >= .5f && p.Value["Options"] is { } flags) hand[p.Name]!["Options"] = flags.DeepClone();
         }
         Layer.Hand = hand;
+        Layer.TailJoints = delta.TailJoints?.Where(n => hand.ContainsKey(n)).ToHashSet(StringComparer.Ordinal);
+        Layer.TailSpacing = t == 0 ? null : delta.TailSpacing?.ToDictionary(k => k.Key,
+            k => Math.Clamp(MathF.Pow(k.Value,t),.3125f,3.2f),StringComparer.Ordinal);
         Changed();
     }
     public void EndBlend()

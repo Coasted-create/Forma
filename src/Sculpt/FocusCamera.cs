@@ -226,6 +226,8 @@ public sealed unsafe class FocusCamera : IDisposable
         private CharacterCrop? _lastProjection;
         private float _startingSpan;
         private int _zoomFrames;
+        private int _centrePass;
+        private float _priorOffset, _priorTilt;
         public bool Ready => !_ended && _stable >= 3;
 
         private bool StillOurs(GameCamera* cam) => cam != null && (nint)cam == owner &&
@@ -346,6 +348,7 @@ public sealed unsafe class FocusCamera : IDisposable
                     if (bounds != null)
                     {
                         var crop = bounds();
+                        if (!_zoomTried && portrait != null && CentrePortrait(cam, crop)) return true;
                         if (!_zoomTried && (crop.HasValue || portrait != null))
                         {
                             _zoomTried = true;
@@ -450,6 +453,46 @@ public sealed unsafe class FocusCamera : IDisposable
             _progress = 0;
             _requested = _sign == 0 ? MathF.CopySign(.15f, error) : Math.Clamp(_sign * error * .92f, -.34f, .34f);
             SetYaw(cam, yaw + _requested);
+            return true;
+        }
+
+        // Measure the actual vertical response before zooming. A face near
+        // the edge otherwise gets only a small fraction of the available pixels.
+        private bool CentrePortrait(GameCamera* cam, CharacterCrop? crop)
+        {
+            if (_fixedTilt || _centrePass > 4) return false;
+            float offset = crop is { } box ? (box.Uv0.Y + box.Uv1.Y - 1) * .5f : float.NaN;
+            if (_centrePass == 0 && (!float.IsFinite(offset) || MathF.Abs(offset) < .035f ||
+                MathF.Abs(original.Tilt) > .6f)) return false;
+            if (MathF.Abs(offset) < .018f) return false;
+            float tilt = cam->TiltOffset;
+            float next;
+            if (_centrePass == 0)
+            {
+                float probe = MathF.CopySign(.025f, offset);
+                next = MathF.Abs(tilt + probe) <= .6f ? tilt + probe : tilt - probe;
+            }
+            else
+            {
+                float slope = (offset - _priorOffset) / (tilt - _priorTilt);
+                if (_centrePass == 4 || !float.IsFinite(slope) || MathF.Abs(slope) < .08f ||
+                    (_centrePass > 1 && MathF.Abs(offset) >= MathF.Abs(_priorOffset)))
+                {
+                    // Projection unavailable or locked. Return to the known
+                    // framing and let ordinary bounded optical zoom proceed.
+                    _centrePass = 5;
+                    _tilt = cam->TiltOffset = original.Tilt;
+                    _wait = 3;
+                    return true;
+                }
+                next = Math.Clamp(tilt - offset / slope, -.6f, .6f);
+                if (MathF.Abs(next - tilt) < .001f) return false;
+            }
+            _priorOffset = offset;
+            _priorTilt = tilt;
+            _tilt = cam->TiltOffset = next;
+            _centrePass++;
+            _wait = 3;
             return true;
         }
 
@@ -632,8 +675,8 @@ public sealed unsafe class FocusCamera : IDisposable
         var edge = Vector2.Max(Vector2.Abs(crop.Uv0 - new Vector2(.5f)), Vector2.Abs(crop.Uv1 - new Vector2(.5f)));
         var maxSide = (size * crop.ViewportSize);
         float factor = MathF.Min(.46f / MathF.Max(edge.X, edge.Y), MathF.Sqrt(.35f / (size.X * size.Y)));
-        factor = MathF.Min(factor, (face ? 840f : 1536f) / MathF.Max(maxSide.X, maxSide.Y));
-        return float.IsFinite(factor) ? Math.Clamp(factor, 1, face ? 6 : 2) : 1;
+        factor = MathF.Min(factor, 1536f / MathF.Max(maxSide.X, maxSide.Y));
+        return float.IsFinite(factor) ? Math.Clamp(factor, 1, face ? 12 : 2) : 1;
     }
 
     // Match apparent size across different races, current lens settings and camera distances.

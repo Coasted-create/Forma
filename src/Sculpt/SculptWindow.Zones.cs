@@ -98,7 +98,7 @@ public sealed partial class SculptWindow
         var hovered = ImGui.IsItemHovered();
         var clicked = ImGui.IsItemClicked();
         var mouse = ImGui.GetIO().MousePos;
-        var hasTail = bones.Count == 0 || bones.ContainsKey("n_sippo_a");
+        var hasTail = bones.Count == 0 || bones.ContainsKey("n_sippo_a") || Sculptor.Tail != null;
 
         // the outline first: the head, or the trunk as a faint line figure
         var lineFaint = Theme.U32(Theme.Faint with { W = 0.55f });

@@ -49,7 +49,7 @@ internal static class LayerComposer
 
     /// <summary>Compose sparse changes without normalizing or overwriting untouched Customize+ fields.</summary>
     internal static JObject Compose(JObject baseline, IEnumerable<EditLayer> layers, Func<EditLayer, JObject> evaluate,
-        Func<string, bool> supported, bool natural, Action<string, TransformValue>? beforeLimits = null)
+        Func<string, bool> supported, bool natural, Action<string, TransformValue, int?>? beforeLimits = null, TailBlend? tail = null)
     {
         var result = (JObject)baseline.DeepClone();
         var changed = new HashSet<string>(StringComparer.Ordinal);
@@ -57,6 +57,7 @@ internal static class LayerComposer
         foreach (var layer in layers)
         {
             if (!layer.Visible || layer.Strength <= 0 || !layer.HasEdits) continue;
+            tail?.RememberAttachment(layer,baseline);
             foreach (var p in evaluate(layer).Properties())
             {
                 var name = p.Name;
@@ -83,8 +84,11 @@ internal static class LayerComposer
         {
             var original = TransformValue.Read(baseline[name]);
             var value = TransformValue.Read(result[name]);
-            beforeLimits?.Invoke(name, value);
-            if (natural) value = ConstraintService.Limit(name, original, value);
+            int? turnLimit = tail?.Limit(name);
+            beforeLimits?.Invoke(name,value,turnLimit);
+            if (natural) value = ConstraintService.Limit(name, original, value,turnLimit);
+            else if (turnLimit != null)
+                value = value with { Turn=ConstraintService.Limit(name,original,value,turnLimit).Turn };
             ConstraintService.Safe(original, value).Write(result, name);
             if (children.Contains(name))
             {
@@ -97,6 +101,7 @@ internal static class LayerComposer
                 result[name]!["ChildScaling"] = TransformValue.Json(ConstraintService.Safe(start, next).Size);
             }
         }
+        tail?.Finish(result,baseline,natural);
         return result;
     }
 

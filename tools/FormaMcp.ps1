@@ -8,7 +8,8 @@ $ErrorActionPreference = 'Stop'
 $WarningPreference = 'SilentlyContinue'
 $ProgressPreference = 'SilentlyContinue'
 $client = Join-Path $PSScriptRoot 'FormaChat.ps1'
-$serverInfo = @{ name = 'forma'; version = '3.6.0' }
+$serverInfo = @{ name = 'forma'; version = '3.7.1' }
+$schemaVersion = 2
 $capabilities = @{ tools = @{} }
 $modernVersion = '2026-07-28'
 $legacyVersions = @('2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05')
@@ -34,6 +35,23 @@ $guard = @{
     revision = @{ type = 'string'; pattern = '^[0-9a-f]{32}$'; description = 'Exact document revision being acted on.' }
 }
 $edits = @{
+    tail = @{ type = 'object'; minProperties = 1; additionalProperties = $false
+        description = 'Absolute tail layer controls. Read tail in forma_controls first. Omitted values stay unchanged unless preset is supplied. Radius changes spacing along the curled part. Use 100 for neutral length, thickness and radius.'
+        properties = @{
+            preset = @{type='string';enum=@('reset','shiba','spitz','double','fox','husky','cat','relaxed','short')}
+            baseLocked = @{type='boolean';description='Keep the attachment fixed for this request. False requires an already unlocked attachment in Forma. Never changes the editor lock.'}
+            lengthPct = @{type='number'; minimum=55; maximum=145}
+            thicknessPct = @{type='number'; minimum=65; maximum=140}
+            fluffPct = @{type='number'; minimum=-30; maximum=30}
+            curlDeg = @{type='number'; minimum=-720; maximum=720; description='Signed total bend. Respect tail.maxCurlDeg and startPct. Over 360 requires sufficient joints.'}
+            radiusPct = @{type='number'; minimum=70; maximum=130}
+            directionDeg = @{type='number'; minimum=-180; maximum=180; description='Around the tail axis, 0 up, 180 down, ±90 sideways.'}
+            startPct = @{type='number'; minimum=0; maximum=100}
+            tipDeg = @{type='number'; minimum=-90; maximum=90}
+            spline = @{type='array';minItems=6;maxItems=6;items=@{type='number';minimum=-1;maximum=1}
+                description='Three cubic Bezier handles x1,y1,x2,y2,x3,y3 in tail lengths. Base fixed at 0,0. Tangent changes add to curl.'}
+        }
+    }
     title = @{ type = 'string'; minLength = 1; maxLength = 72; description = 'Short layer name without # or control characters.' }
     strength = @{ type = 'number'; minimum = 0; maximum = 1; description = 'Layer weight. Zero mutes an existing layer without other changes.' }
     sliders = @{ type = 'object'; maxProperties = 64; description = 'Per-layer slider values. Zero clears an existing value during refinement.'
@@ -43,13 +61,14 @@ $edits = @{
         properties = @{
             name = @{ type = 'string'; minLength = 1; maxLength = 128 }
             moveMm = New-FormaVectorSchema 20 'Body axes, sideways/up/forward in mm. Face limit is 5 mm.'
-            turnDeg = New-FormaVectorSchema 15 'Local Euler rotation in degrees about Y, X, Z.'
+            turnDeg = New-FormaVectorSchema 90 'Local Euler degrees about Y, X, Z. Limit ±15 except connected tail joints. Check boneLimits and tail.bones before editing.'
             scalePct = New-FormaVectorSchema 20 'Relative percentage changes on local X, Y, Z.'
             mirror = @{ type = 'boolean'; description = 'Apply to the matching opposite side too.' }
         }
     } }
 }
 $refinement = @{
+    validateOnly = @{ type = 'boolean'; description = 'True checks this exact candidate against the live rig and revision without applying it or changing history. Returns validated=true, applied=false and the planned tail fit when applicable.' }
     adaptFace = @{ type = 'boolean'; description = 'With explicit user intent, calibrate an existing managed facial layer to the loaded face mesh. Supply only title, layerId and adaptFace=true besides session and revision.' }
     relative = @{ type = 'boolean'; description = 'Add small slider deltas (up to 0.25 each) to an existing managed layer. Requires only title, layerId and sliders besides session and revision.' }
     layerId = @{ type = 'string'; pattern = '^[0-9a-f]{32}$'; description = 'Target an unlocked, managed assistant layer from controls. Patch named values in place. Bone objects replace the whole transform for the named bone.' }
@@ -66,11 +85,11 @@ $views = @{
         enum = @('current', 'front', 'frontleft', 'left', 'backleft', 'back', 'backright', 'right', 'frontright') }
 }
 $tools = @(
-    New-FormaTool 'forma_status' 'Check local Forma access, session, revision, viewReady, ready, pending and canUndoChat.' @{}
-    New-FormaTool 'forma_controls' 'Read style, review, slider sums, assistant layers, masks and available controls. faceReadback compares the last MCP facial edit with observed skeleton movement in mm and scale percent. Animation can affect measurements. Requires edit access.' @{}
-    New-FormaTool 'forma_preview' 'Create, refine or compare temporary layers. Use absolute layer values for managed layers, incremental changes for new layers. Requires ready. Check pending via forma_status.' ($guard + $edits + $refinement) @('session','revision','title')
+    New-FormaTool 'forma_status' 'Check pluginVersion, mcpServerVersion, schemaVersion, schemaCompatible, local Forma access, session, revision, viewReady, ready, pending and canUndoChat.' @{}
+    New-FormaTool 'forma_controls' 'Read style, review, slider sums, assistant layers, masks and controls. Each bone references a boneLimits key. Read tail for joint limits and attachment lock. faceReadback compares facial edits with observed movement in mm and scale percent. Animation can affect measurements. Requires edit access.' @{}
+    New-FormaTool 'forma_preview' 'Create, refine or compare temporary layers, including tail presets such as shiba. Use validateOnly=true to check without applying. Use absolute layer values for managed layers, incremental changes for new layers. Requires ready. Check pending via forma_status.' ($guard + $edits + $refinement) @('session','revision','title')
     New-FormaTool 'forma_undo' 'Undo the latest unchanged assistant preview only when ready and canUndoChat.' $guard @('session','revision')
-    New-FormaTool 'forma_view' 'Request one JPEG game crop when viewReady. Current leaves the camera in place. Automatic angles require camera=forma and angles for body or faceAngles for face. Face supports front, frontleft, frontright, left, right.' ($guard + $views) @('session','revision','scope')
+    New-FormaTool 'forma_view' 'Request one JPEG game crop when viewReady. For detailed face comparisons use front twice with faceAngles enabled. Current keeps the existing camera and may yield a small crop. Automatic angles require camera=forma and angles for body or faceAngles for face. Face supports front, frontleft, frontright, left, right.' ($guard + $views) @('session','revision','scope')
 )
 
 # Preserve JSON types, case and numeric precision. In particular a quoted string
@@ -81,37 +100,56 @@ function Get-FormaFields([Text.Json.JsonElement] $value) {
     return $fields
 }
 
-function Test-FormaValue([hashtable] $schema, [Text.Json.JsonElement] $value) {
+function Assert-FormaValue([hashtable] $schema, [Text.Json.JsonElement] $value, [string] $path) {
+    if ($schema.type -eq 'boolean') {
+        if ($value.ValueKind -notin 'True', 'False') { throw "Invalid argument $path. Expected a boolean." }
+        return
+    }
+    if ($value.ValueKind.ToString() -ne $schema.type) { throw "Invalid argument $path. Expected $($schema.type)." }
     switch ($schema.type) {
         'object' {
-            $fields = Get-FormaFields $value
-            if ($schema.maxProperties -and $fields.Count -gt $schema.maxProperties) { return $false }
-            foreach ($key in $schema.required) { if (!$fields.ContainsKey($key)) { return $false } }
+            try { $fields = Get-FormaFields $value }
+            catch { throw "Invalid argument $path. Duplicate property." }
+            if ($schema.minProperties -and $fields.psbase.Count -lt $schema.minProperties) { throw "Invalid argument $path. Supply at least $($schema.minProperties) field(s)." }
+            if ($schema.maxProperties -and $fields.psbase.Count -gt $schema.maxProperties) { throw "Invalid argument $path. Supply at most $($schema.maxProperties) fields." }
+            foreach ($key in $schema.required) { if (!$fields.ContainsKey($key)) { throw "Invalid argument $path.$key. This field is required." } }
             foreach ($key in $fields.psbase.Keys) {
                 $child = $schema.additionalProperties
                 if ($schema.properties -and $key -cin $schema.properties.Keys) { $child = $schema.properties[$key] }
-                if (!$child -or !(Test-FormaValue $child $fields[$key])) { return $false }
+                $field = if ($key -cmatch '^[A-Za-z0-9_]{1,48}\z') { $key } else { '<field>' }
+                if (!$child) { throw "Invalid argument $path.$field. Unknown field. Check tools/list for Forma $($serverInfo.version)." }
+                Assert-FormaValue $child $fields[$key] "$path.$field"
             }
-            return $true
         }
         'array' {
-            if ($value.GetArrayLength() -lt $schema.minItems -or $value.GetArrayLength() -gt $schema.maxItems) { return $false }
-            foreach ($item in $value.EnumerateArray()) { if (!(Test-FormaValue $schema.items $item)) { return $false } }
-            return $true
+            $min = [int]$schema.minItems
+            if ($value.GetArrayLength() -lt $min -or $value.GetArrayLength() -gt $schema.maxItems) {
+                throw "Invalid argument $path. Expected $min to $($schema.maxItems) items."
+            }
+            $i = 0
+            foreach ($item in $value.EnumerateArray()) {
+                Assert-FormaValue $schema.items $item "$path[$i]"
+                $i++
+            }
         }
         'string' {
             $s = $value.GetString()
-            return $null -ne $s -and (!$schema.pattern -or $s -cmatch $schema.pattern) -and
-                (!$schema.enum -or $s -cin $schema.enum) -and $s.Length -ge $schema.minLength -and
-                (!$schema.maxLength -or $s.Length -le $schema.maxLength)
+            if ($schema.pattern -and ($s.Length -ne 32 -or $s -cnotmatch $schema.pattern)) {
+                throw "Invalid argument $path. Use the exact 32-character lowercase ID from Forma."
+            }
+            if ($schema.enum -and $s -cnotin $schema.enum) { throw "Invalid argument $path. Allowed values are $($schema.enum -join ', ')." }
+            if ($s.Length -lt $schema.minLength -or ($schema.maxLength -and $s.Length -gt $schema.maxLength)) {
+                throw "Invalid argument $path. Expected $($schema.minLength) to $($schema.maxLength) characters."
+            }
         }
         'number' {
             $n = $value.GetDouble()
-            return $n -ge $schema.minimum -and $n -le $schema.maximum
+            if (![double]::IsFinite($n) -or $n -lt $schema.minimum -or $n -gt $schema.maximum) {
+                throw "Invalid argument $path. Allowed range is $($schema.minimum) to $($schema.maximum)."
+            }
         }
-        'boolean' { return $value.ValueKind -in 'True', 'False' }
+        default { throw "Invalid argument $path. Unknown type." }
     }
-    return $false
 }
 
 function New-FormaText([string] $text, [bool] $failed = $false) {
@@ -121,11 +159,11 @@ function New-FormaText([string] $text, [bool] $failed = $false) {
 function Invoke-FormaTool($definition, $arguments) {
     try {
         if ($null -eq $arguments) {
-            if ($definition.inputSchema.required) { throw 'Required arguments are missing.' }
+            if ($definition.inputSchema.required) { throw "Invalid argument list. Required fields are $($definition.inputSchema.required -join ', ')." }
             $fields = @{}
         }
         else {
-            if (!(Test-FormaValue $definition.inputSchema $arguments)) { throw 'Invalid arguments.' }
+            Assert-FormaValue $definition.inputSchema $arguments $definition.name
             $fields = Get-FormaFields $arguments
         }
         $call = @{}
@@ -142,41 +180,50 @@ function Invoke-FormaTool($definition, $arguments) {
                 if ($fields.ContainsKey('angle')) { $call.Angle = $fields.angle.GetString() }
                 if ($fields.ContainsKey('feature')) { $call.Feature = $fields.feature.GetString() }
                 if (($call.View -eq 'face' -and $call.Angle -like 'back*') -or
-                    ($call.View -ne 'face' -and $call.Feature)) { throw 'Invalid face view.' }
+                    ($call.View -ne 'face' -and $call.Feature)) { throw 'Invalid argument angle or feature. Face views exclude back angles. Features require face scope.' }
             }
             'forma_preview' {
+                if ($fields.ContainsKey('validateOnly')) {
+                    if ($fields.validateOnly.GetBoolean()) { $call.ValidateOnly = $true }
+                    $fields.Remove('validateOnly')
+                }
                 $hasLayer = $fields.ContainsKey('layerId')
-                $hasValues = $fields.ContainsKey('sliders') -or $fields.ContainsKey('bones')
+                $hasValues = $fields.ContainsKey('sliders') -or $fields.ContainsKey('bones') -or $fields.ContainsKey('tail')
                 $choose = $fields.ContainsKey('choose') -and $fields.choose.GetBoolean()
                 $replace = $fields.ContainsKey('replace') -and $fields.replace.GetBoolean()
                 if ($fields.ContainsKey('relative') -and $fields.relative.GetBoolean()) {
-                    if (!$hasLayer -or !$fields.ContainsKey('sliders') -or $fields.Count -ne 6) { throw 'Invalid relative edit.' }
+                    if (!$hasLayer -or !$fields.ContainsKey('sliders') -or $fields.Count -ne 6) { throw 'Invalid argument relative. Supply layerId and sliders only with the title and guards.' }
                     foreach ($delta in $fields.sliders.EnumerateObject()) {
                         $amount = [Math]::Abs($delta.Value.GetDouble())
-                        if ($amount -lt 0.0001 -or $amount -gt 0.25) { throw 'Invalid relative slider value.' }
+                        if ($amount -lt 0.0001 -or $amount -gt 0.25) { throw 'Invalid argument sliders. Relative magnitudes must be 0.0001 to 0.25.' }
                     }
                 }
-                if ([string]::IsNullOrWhiteSpace($fields.title.GetString())) { throw 'Missing title.' }
+                if ([string]::IsNullOrWhiteSpace($fields.title.GetString())) { throw 'Invalid argument title. Supply a nonempty layer title.' }
                 if ($fields.ContainsKey('adaptFace')) {
-                    if (!$fields.adaptFace.GetBoolean() -or !$hasLayer -or $fields.Count -ne 5) { throw 'Invalid calibration.' }
+                    if (!$fields.adaptFace.GetBoolean() -or !$hasLayer -or $fields.Count -ne 5) { throw 'Invalid argument adaptFace. Use true with layerId and no other edits.' }
                 }
                 elseif ($fields.ContainsKey('variants')) {
-                    if ($fields.Count -ne 4) { throw 'Do not combine variants with other edits.' }
+                    if ($fields.Count -ne 4) { throw 'Invalid argument variants. Do not combine variants with other edits.' }
                 }
                 elseif ($choose) {
-                    if (!$hasLayer -or $hasValues -or $replace -or $fields.ContainsKey('strength')) { throw 'Invalid variant choice.' }
+                    if (!$hasLayer -or $hasValues -or $replace -or $fields.ContainsKey('strength')) { throw 'Invalid argument choose. Supply layerId and no other edits.' }
                 }
                 elseif (($replace -and (!$hasLayer -or !$hasValues)) -or
-                    (!$hasValues -and !($hasLayer -and $fields.ContainsKey('strength')))) { throw 'Missing edit.' }
+                    (!$hasValues -and !($hasLayer -and $fields.ContainsKey('strength')))) { throw 'Invalid argument list. Supply tail, sliders, bones or a valid layer refinement.' }
                 # Only fixed keys and unmodified JSON values enter the existing client.
-                $parts = foreach ($key in 'title', 'sliders', 'bones', 'strength', 'layerId', 'replace', 'choose', 'variants', 'relative', 'adaptFace') {
+                $parts = foreach ($key in 'title', 'sliders', 'bones', 'tail', 'strength', 'layerId', 'replace', 'choose', 'variants', 'relative', 'adaptFace') {
                     if ($fields.ContainsKey($key)) { '"' + $key + '":' + $fields[$key].GetRawText() }
                 }
                 $call.EditJson = '{' + ($parts -join ',') + '}'
             }
         }
     }
-    catch { return New-FormaText 'Invalid tool arguments. Check the schema, limits, session and revision.' $true }
+    catch {
+        if ($_.Exception.Message.StartsWith('Invalid argument ', [StringComparison]::Ordinal)) {
+            return New-FormaText $_.Exception.Message $true
+        }
+        return New-FormaText 'Could not parse tool arguments. Read tools/list for the current schema.' $true
+    }
 
     try {
         $line = & $client @call
@@ -187,6 +234,16 @@ function Invoke-FormaTool($definition, $arguments) {
             $data = $response.RootElement
             if (!$data.GetProperty('ok').GetBoolean()) { return New-FormaText $line $true }
             if ($exitCode -ne 0) { throw 'Client failed.' }
+            if ($call.Status) {
+                $state = ConvertFrom-Json -InputObject $line -AsHashtable
+                if (!$state.ContainsKey('pluginVersion')) { $state['pluginVersion'] = $null }
+                $state['mcpServerVersion'] = $serverInfo.version
+                $state['schemaVersion'] = $schemaVersion
+                $state['schemaCompatible'] = $state['pluginSchemaVersion'] -eq $schemaVersion
+                if ($state['schemaCompatible']) { $state.Remove('mcpHint') }
+                else { $state['mcpHint'] = "Reload Forma and open its AI Assistant setup to start the matching MCP project. This server uses schema $schemaVersion." }
+                $line = ConvertTo-Json -InputObject $state -Depth 10 -Compress
+            }
             if ($call.View) {
                 # The client checks the ticket, revision, scope, angle, MIME and JPEG bytes.
                 $jpeg = $data.GetProperty('jpeg').GetString()

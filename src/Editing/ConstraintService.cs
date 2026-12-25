@@ -4,8 +4,8 @@ namespace Forma;
 
 internal static class ConstraintService
 {
-    internal static (float Move, float Turn, float Size) Range(string bone)
-        => SculptBones.Info(bone)?.Family switch
+    internal static (float Move, float Turn, float Size) Range(string bone, int? tailTurn = null)
+        => tailTurn.HasValue ? (.05f, (float)tailTurn.Value, 2f) : SculptBones.Info(bone)?.Family switch
         {
             "Face" or "Eyes" or "Cheeks" or "Lips" or "Jaw" or "Tongue" => (.007f, 25f, 1.6f),
             "Ears" or "Tail" or "Hair" => (.05f, 45f, 1.8f),
@@ -13,9 +13,9 @@ internal static class ConstraintService
             _ => (.03f, 25f, 1.5f),
         };
 
-    internal static TransformValue Limit(string bone, TransformValue start, TransformValue value)
+    internal static TransformValue Limit(string bone, TransformValue start, TransformValue value, int? tailTurn = null)
     {
-        var (move, turn, size) = Range(bone);
+        var (move, turn, size) = Range(bone, tailTurn);
         var dm = value.Move - start.Move;
         if (dm.Length() > move) dm = Vector3.Normalize(dm) * move;
         var dt = value.Turn - start.Turn;

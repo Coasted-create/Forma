@@ -11,6 +11,7 @@ internal sealed class LiveSurface(Plugin plugin)
     {
         internal int Unfitted { get; init; }
         internal IReadOnlyDictionary<string, float>? FaceWeights { get; init; }
+        internal IReadOnlyDictionary<string, float>? TailWeights { get; init; }
         internal string[] BodyFamilies { get; init; } = [];
         internal string[] SkinFamilies { get; init; } = [];
     }
@@ -138,6 +139,7 @@ internal sealed class LiveSurface(Plugin plugin)
         if (wearer != 0 && fit == null && fitPath != EquipmentFit.GamePath) fit = LoadFit(EquipmentFit.GamePath, wearer);
         var anchors = new Dictionary<string, (float Weight, Vector3 Point)>(StringComparer.Ordinal);
         var faceWeights = new Dictionary<string, float>(StringComparer.Ordinal);
+        var tailWeights = new Dictionary<string, float>(StringComparer.Ordinal);
         // Keep the face and body usable even if a high-poly hair or accessory exceeds the budget.
         foreach (var model in models.Where(m => !m.IsBodyProxy).OrderBy(m => m.Part switch { "face" => 0, "body" => 1, "hair" => 3, _ => 2 }))
         {
@@ -165,6 +167,7 @@ internal sealed class LiveSurface(Plugin plugin)
                     if (model.Wearer == wearer && NeedsFit(model)) fit?.Apply(mesh, model.EquipmentRace, parents);
                     if (!picker.Add(mesh, kind, model.Slot)) continue;
                     var slots = mesh.Weights.Length / mesh.VertexCount;
+                    var tailNames = mesh.BoneNames.Select(TailChain.Named).ToArray();
                     // Attribute masks and active shape keys can hide whole ranges of
                     // vertices. Use only visible corners to locate the on-skin handles.
                     var areas = kind == "face" ? SurfaceAreas(mesh) : null;
@@ -178,6 +181,11 @@ internal sealed class LiveSurface(Plugin plugin)
                         {
                             var w = mesh.Weights[j];
                             var b = mesh.BoneIndices[j];
+                            if (w > 0 && b < tailNames.Length && tailNames[b])
+                            {
+                                var key = mesh.BoneNames[b];
+                                tailWeights[key] = Math.Max(tailWeights.GetValueOrDefault(key), w);
+                            }
                             if (kind == "face" && w > 0 && b < mesh.BoneNames.Length)
                             {
                                 var key = mesh.BoneNames[b];
@@ -212,6 +220,7 @@ internal sealed class LiveSurface(Plugin plugin)
         {
             BodyFamilies = body.Order().ToArray(),
             FaceWeights = faceWeights.Count > 0 ? faceWeights : null,
+            TailWeights = tailWeights.Count > 0 ? tailWeights : null,
             SkinFamilies = skin.Order().ToArray(),
             Unfitted = models.Count(m => NeedsFit(m) && (m.Wearer != wearer || fit?.Supports(m.EquipmentRace) != true))
         };

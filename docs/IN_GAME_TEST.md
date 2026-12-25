@@ -1,6 +1,29 @@
-# Forma 3.6.0-dev · In-game acceptance checklist
+# Forma 3.7.1.1-dev · In-game acceptance checklist
 
 **In-game validation is pending.** These are test steps for the development build. See the [test report](PRUEFPROTOKOLL.md) for automated checks.
+
+## Layer controls and window input
+
+1. Start with a fresh game session. Check that the welcome screen shows 3.7.1.1. Open a second plugin window and confirm it responds to clicks.
+2. On a disposable copy of a legacy face slider layer with mesh weights available, click **Upgrade to adaptive face**. Check that the other window stays at its original opacity and accepts clicks.
+3. Repeat with **Recalibrate face**. Change panels and open a dropdown in the other window. Check the log for ImGui stack mismatches and discard the test copy.
+
+## MCP compatibility in 3.7.1
+
+1. Reload Forma, enable assistant editing and launch a fresh project through **AI Assistant setup**. Check both versions are 3.7.1 and schema 2 is compatible. Confirm `forma_preview` includes `tail`, `validateOnly` and the ±90° rotation range.
+2. Record the current revision, layer count, pending state, temporary profile and undo availability. On a five-joint tail with sufficient margins, [validate a Shiba curl](CHAT.md#tail-controls). Validate separate −30°, 45° and 90° turns on the last joint. Compare the predicted angles. All recorded values should remain unchanged.
+3. Check 91°, a masked control, a locked base translation and a non-tail 30° turn each return a specific error. Confirm a stale revision is rejected. Only run the following visual checks when ready for a temporary change.
+
+## Tail shaping in 3.7
+
+Use a spare layer. Record the initial tail, current profile and camera. Keep the saved Customize+ profile unchanged.
+
+1. In **Sliders → Extras → Tail**, compare Shiba and Spitz from the side and behind. Shorten to 65% with thickness at 100%. Check the attachment, fur volume, tip and contact with clothing while idle and walking.
+2. Try a later curl start, alternate directions, tip bend and all three movable curve handles. Reduce the limit to ±60° and check the warning and preset availability. Verify each drag undoes in one step.
+3. Use **Direct** and **Points** to bend, then **Sculpt** to inflate and smooth. Mask the tip and confirm inherited rotations are blocked. Check the base stays pinned in **Precision**. Switch to **Custom** and back.
+4. Compare a hidden layer, half strength and a restored draft. Save a Tail feature, mix it onto a fresh shape and check a Customize+ template export. Verify older drafts and unrelated areas.
+5. Test a stock tail, a mod with a longer connected chain and a character without a tail. Compare the detected weighted endpoint with the visible mesh. Verify missing or branching hierarchies disable automatic propagation.
+6. Refresh AI Assistant setup. With edit permission check joint limits, preview an available preset and request one correction on the same layer. Check a denied base translation and an over-limit rotation leave the document intact. Undo and end the preview.
 
 ## Release checks for 3.6
 

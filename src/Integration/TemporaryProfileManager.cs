@@ -85,19 +85,18 @@ internal sealed class TemporaryProfileManager(IScalingProvider provider)
         return status.Baseline; // includes a global default missing from the normal IPC query
     }
 
-    internal bool Validate(bool checkContent)
+    internal bool Validate(bool checkContent, bool pauseOnFailure = true)
     {
         if (_busy || Paused || Base is not { } session) return false;
         _busy = true;
         try
         {
-            if (checkContent && session.Id is { } id && provider.ReadProfile(id) != session.Json)
-                return Fail("The base profile changed. Restart the preview.");
-            if (Verify(session.Actor) != session.Id)
-                return Fail("The base profile changed. Restart the preview.");
+            if ((checkContent && session.Id is { } id && provider.ReadProfile(id) != session.Json) ||
+                Verify(session.Actor) != session.Id)
+                return pauseOnFailure && Fail("The base profile changed. Restart the preview.");
             return true;
         }
-        catch (Exception ex) { return Fail(Reason(ex)); }
+        catch (Exception ex) { return pauseOnFailure && Fail(Reason(ex)); }
         finally { _busy = false; }
     }
 

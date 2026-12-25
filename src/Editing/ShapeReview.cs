@@ -56,7 +56,13 @@ public sealed partial class Sculptor
         Measure("trunk", "j_kosi", "j_kubi");
         Measure("leftThigh", "j_asi_a_l", "j_asi_b_l");
         Measure("rightThigh", "j_asi_a_r", "j_asi_b_r");
-        var now = Compose();
+        // A short tail can require large inverse scales on children. Compare
+        // the intended sizes against the limits before that compensation.
+        var tailValues = new Dictionary<string,TransformValue>(StringComparer.Ordinal);
+        var now = ComposeLayers(Document,Document.Layers,(name,value,cap) =>
+        {
+            if (cap.HasValue) tailValues[name]=value;
+        });
         var changes = new Dictionary<string, TransformValue>();
         var near = new List<string>();
         var asymmetric = new List<string>();
@@ -64,12 +70,12 @@ public sealed partial class Sculptor
         {
             if (!Supported(p.Name)) continue;
             var baseline = TransformValue.Read(_base[p.Name]);
-            var value = TransformValue.Read(p.Value);
+            var value = tailValues.TryGetValue(p.Name,out var planned) ? planned : TransformValue.Read(p.Value);
             if (value == baseline || baseline.Size.X <= 0 || baseline.Size.Y <= 0 || baseline.Size.Z <= 0) continue;
             var delta = value.RelativeTo(baseline);
             if (!delta.IsFinite) continue;
             changes.Add(p.Name, delta);
-            var (move, turn, scale) = ConstraintService.Range(p.Name);
+            var (move, turn, scale) = ConstraintService.Range(p.Name,TailLimit(p.Name));
             var threshold = 1 + .92f * (scale - 1);
             if (delta.Move.Length() >= move * .92f || Vector3.Abs(delta.Turn).MaxComponent() >= turn * .92f ||
                 delta.Size.MaxComponent() >= threshold || Math.Min(delta.Size.X, Math.Min(delta.Size.Y, delta.Size.Z)) <= 1 / threshold)
@@ -79,7 +85,7 @@ public sealed partial class Sculptor
         var seen = new HashSet<string>();
         foreach (var (name, left) in changes)
         {
-            if (!seen.Add(name) || SculptBones.MirrorOf(name) is not { } other || !Live.TryGetValue(other, out var b)) continue;
+            if (Tail?.Contains(name) == true || !seen.Add(name) || SculptBones.MirrorOf(name) is not { } other || !Live.TryGetValue(other, out var b)) continue;
             seen.Add(other);
             pairs++;
             var right = changes.GetValueOrDefault(other, TransformValue.Identity);

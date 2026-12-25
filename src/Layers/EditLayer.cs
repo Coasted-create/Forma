@@ -17,15 +17,34 @@ public sealed class EditLayer
     public Dictionary<string, float> Sliders { get; set; } = new(StringComparer.Ordinal);
     [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
     public Dictionary<string, float>? FaceWeightsV1 { get; set; }
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    internal TailShape? Tail { get; set; }
+    // Keep an inferred last weighted joint stable when a draft is reopened
+    // before the mesh decoder finishes, and when wearing a saved shape.
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    internal string? TailEnd { get; set; }
+    // Older manual transforms had no child propagation. Only explicitly edited
+    // tail rotations opt in, including rotations made with the gizmo or brush.
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    internal HashSet<string>? TailJoints { get; set; }
+    // Imported templates are flat. Store relative segment spacing separately
+    // so the inverse child scale is never blended as a width adjustment.
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    internal Dictionary<string,float>? TailSpacing { get; set; }
+    [JsonIgnore] internal bool HasTail => Tail != null || TailJoints != null || TailSpacing != null;
     // Holds a slider's previous value on protected bones. Unlocking alone must not change the result.
     public Dictionary<string, Dictionary<string, float>> Exclusions { get; set; } = new(StringComparer.Ordinal);
     [JsonIgnore] public bool Editable => Visible && !Locked && Strength > 0;
-    [JsonIgnore] public bool HasEdits => Hand.Count + Sliders.Count + Exclusions.Count > 0;
+    [JsonIgnore] public bool HasEdits => Tail != null || TailSpacing != null || Hand.Count + Sliders.Count + Exclusions.Count > 0;
     internal void Clear()
     {
         Hand = new();
         Sliders.Clear();
         FaceWeightsV1 = null;
+        Tail = null;
+        TailEnd = null;
+        TailJoints = null;
+        TailSpacing = null;
         Exclusions.Clear();
     }
 }
@@ -38,6 +57,10 @@ public sealed class LayerDocument
     public List<EditLayer> Layers { get; set; } = [];
     public Guid Selected { get; set; }
     public HashSet<string> Masks { get; set; } = new(StringComparer.Ordinal);
+    [System.ComponentModel.DefaultValue(90), JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+    public int TailTurnLimit { get; set; } = 90;
+    [System.ComponentModel.DefaultValue(true), JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+    public bool TailBaseLocked { get; set; } = true;
     [JsonIgnore] public EditLayer Current => Layers.First(l => l.Id == Selected);
     [JsonIgnore] public bool HasChanges => Layers.Any(l => l.HasEdits);
     public static LayerDocument Empty()
@@ -99,6 +122,7 @@ public sealed class LayerDocument
         if (Layers == null || Layers.Count is < 1 or > Limit || Layers.Any(x => x == null || x.Id == Guid.Empty) ||
             Layers.Select(x => x.Id).Distinct().Count() != Layers.Count || !Layers.Any(x => x.Id == Selected) ||
             Masks == null || Masks.Count > 4096 || Masks.Any(k => !ShapeCodec.IsBone(k))) throw new InvalidDataException("Invalid layer document.");
+        if (TailTurnLimit is not (45 or 60 or 90)) throw new InvalidDataException("Invalid tail rotation limit.");
         var entries = 0;
         foreach (var layer in Layers)
         {
@@ -106,6 +130,14 @@ public sealed class LayerDocument
                 !float.IsFinite(layer.Strength) || layer.Strength is < 0 or > 1 || layer.Hand == null ||
                 layer.Sliders == null || layer.Exclusions == null) throw new InvalidDataException("Invalid layer.");
             ShapeCodec.ValidateBones(layer.Hand, true);
+            if (layer.TailEnd is { } end && (layer.Tail == null || !ShapeCodec.IsBone(end) || !TailChain.Named(end)))
+                throw new InvalidDataException("Invalid weighted tail endpoint.");
+            if (layer.TailSpacing is { } spacing && (spacing.Count is < 1 or > 32 ||
+                spacing.Any(p => !ShapeCodec.IsBone(p.Key) || !TailChain.Named(p.Key) || p.Value is not (>= .3124f and <= 3.201f))))
+                throw new InvalidDataException("Invalid relative tail spacing.");
+            if (layer.Tail?.Valid == false || layer.TailJoints is { } bends &&
+                (bends.Count > 32 || bends.Any(n => !ShapeCodec.IsBone(n) || !TailChain.Named(n) || !layer.Hand.ContainsKey(n))))
+                throw new InvalidDataException("Invalid tail layer.");
             if (layer.FaceWeightsV1 is { } weights && (weights.Count is < 1 or > 512 ||
                 weights.Any(p => !p.Key.StartsWith("j_f_", StringComparison.Ordinal) || !ShapeCodec.IsBone(p.Key) ||
                     !float.IsFinite(p.Value) || p.Value is < .02f or > 1)))

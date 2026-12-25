@@ -1,5 +1,6 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility.Raii;
 
 namespace Forma;
 
@@ -78,18 +79,16 @@ public sealed partial class SculptWindow
             var items = group.ToArray();
             if (items.Length is < 2 or > 4) continue;
             Icons.Section(Loc.T("Compare variations"));
-            ImGui.BeginDisabled(items.Any(x => x.Locked));
+            using var disabled = ImRaii.Disabled(items.Any(x => x.Locked));
             foreach (var item in items)
             {
                 if (Theme.Button(Short(item.Name, 42), new Vector2(Math.Max(1, ImGui.GetContentRegionAvail().X), ImGui.GetFrameHeight()),
                     item.Visible ? Theme.Kind.Primary : Theme.Kind.Secondary, id: "##compare" + item.Id))
                 {
                     if (!Sculptor.ChooseVariation(item)) _message = Loc.T("Check protected features and locked layers.");
-                    ImGui.EndDisabled();
                     return true;
                 }
             }
-            ImGui.EndDisabled();
         }
         return false;
     }

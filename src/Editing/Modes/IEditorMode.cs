@@ -34,6 +34,8 @@ public sealed class ModeSettings
     public bool Smart { get; set; } = true;
     public float Spread { get; set; } = .45f;
     public bool MultiSelect { get; set; }
+    public bool BendTail { get; set; } = true;
+    public bool RadialTail { get; set; } = true;
     public bool FaceSlidersOnly { get; set; }
     public bool OnlyFavorites { get; set; }
     public EditSide SliderSide { get; set; }

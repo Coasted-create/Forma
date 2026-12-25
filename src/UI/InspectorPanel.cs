@@ -133,7 +133,11 @@ public sealed partial class SculptWindow
                 foreach (var name in ActiveNames()) Sculptor.SetLocked(name, on);
             }
             ImGui.SameLine();
-            if (ImGui.SmallButton(Loc.T("Clear selection"))) { _selection.Clear(); _selected = _isolated = null; }
+            if (ImGui.SmallButton(Loc.T("Clear selection")))
+            {
+                _selection.Clear();
+                _selected = _isolated = _zone = _zoneOfPart = null;
+            }
             if (_selected != null)
             {
                 ImGui.BeginDisabled(!Sculptor.CanChange(selected.Name));
@@ -155,6 +159,8 @@ public sealed partial class SculptWindow
                 if (Sculptor.AtLimit(_selected)) Wrapped(Theme.Warn, Loc.T("Natural limit reached."));
             }
         }
+        if (TailSelected && (!Modes.Has(Tools.Sliders) || Modes.Has(Tools.Surface | Tools.Points | Tools.Expert)))
+            TailPanel(s, true);
         if (Modes.Has(Tools.Expert)) BoneTree(bones, s);
         if (points)
         {
@@ -309,8 +315,14 @@ public sealed partial class SculptWindow
         var turn = SwapXY(rawTurn);
         var mm = move * 1000;
         ImGui.TextColored(Theme.Muted, Loc.T("Layer values · local X / Y / Z"));
+        ImGui.BeginDisabled(Sculptor.BasePinned(bone.Name) ||
+            Sculptor.Tail?.Contains(bone.Name) == true && !Sculptor.CanBend(bone.Name));
         Numeric(Loc.T("Move (mm)"), ref mm, .05f, -1000, 1000);
-        Numeric(Loc.T("Rotation (°)"), ref turn, .1f, -180, 180);
+        ImGui.EndDisabled();
+        var cap = Sculptor.TailLimit(bone.Name);
+        ImGui.BeginDisabled(cap != null && !Sculptor.CanBend(bone.Name));
+        Numeric(Loc.T("Rotation (°)"), ref turn, .1f, -(cap ?? 180), cap ?? 180);
+        ImGui.EndDisabled();
         Numeric(Loc.T("Scale"), ref size, .002f, .05f, 6);
         if (ImGui.SmallButton(Loc.T("Copy transform"))) _copied = new(move, rawTurn, size);
         ImGui.SameLine();
@@ -399,14 +411,16 @@ public sealed partial class SculptWindow
             var face = FaceGroups.Contains(group);
             if (Modes.Mode == EditorMode.Custom && Prefs.FaceSlidersOnly && !face) return false;
             if (Prefs.OnlyFavorites && !Sculptor.Library.Favorites.Contains(x.Key)) return false;
-            if (_sliderSearch.Length > 0 && !SliderLabel(x.Key).Contains(_sliderSearch, StringComparison.OrdinalIgnoreCase)) return false;
+            if (_sliderSearch.Length > 0 && !SliderLabel(x.Key).Contains(_sliderSearch, StringComparison.OrdinalIgnoreCase) &&
+                !(x.Key == "tail" && TailSearch(_sliderSearch))) return false;
             return Prefs.SliderCategory switch { 1 => face, 2 => !face && group is not ("tail" or "ears"), 3 => group is "tail" or "ears", 4 => group == _zone, _ => true };
         });
-        SliderRows(bones, available, s);
+        SliderRows(bones, available.OrderByDescending(x => TailSelected && x.Key == "tail"), s);
     }
     private void SliderRows(Dictionary<string, LiveBone> bones, IEnumerable<Sculptor.Slider> sliders, float s)
     {
-        var groups = sliders.Where(x => bones.Keys.Any(x.Has)).GroupBy(x => Sculptor.ZoneOf(x.Key)).ToList();
+        var groups = sliders.Where(x => bones.Keys.Any(x.Has) || x.Key == "tail" && Sculptor.Tail != null)
+            .GroupBy(x => Sculptor.ZoneOf(x.Key)).ToList();
         if (groups.Count == 0) Wrapped(Theme.Faint, Loc.T("No matching sliders on this skeleton."));
         if (groups.Any(g => !Config.Symmetry || Config.AsymmetricRegions.Contains(g.Key)))
         {
@@ -416,8 +430,11 @@ public sealed partial class SculptWindow
         foreach (var group in groups)
         {
             if (!ImGui.CollapsingHeader(GroupLabel(group.Key) + "##sliders" + group.Key, ImGuiTreeNodeFlags.DefaultOpen)) continue;
+            if (group.Key == "tail" && Modes.Has(Tools.Sliders) &&
+                !(TailSelected && Modes.Has(Tools.Surface | Tools.Points | Tools.Expert))) TailPanel(s, false);
             foreach (var slider in group)
             {
+                if (slider.Key == "tail" && !bones.Keys.Any(slider.Has)) continue;
                 ImGui.PushID(slider.Key);
                 var favorites = Sculptor.Library.Favorites;
                 var fav = favorites.Contains(slider.Key);

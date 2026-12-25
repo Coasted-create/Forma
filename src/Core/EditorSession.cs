@@ -164,6 +164,7 @@ public sealed partial class Sculptor
         BodyFamilies = SkinFamilies = [];
         _restPose = frame.Rest;
         Live = frame.Bones;
+        ReadTail();
     }
     internal void RefreshRig()
     {

@@ -51,7 +51,8 @@ public sealed partial class Sculptor : IDisposable
     }
 
     public long Revision { get; private set; }
-    public bool Mirrors(string bone) => Symmetry && !Config.AsymmetricRegions.Contains(AnatomyGroups.GroupOf(bone));
+    public bool Mirrors(string bone) => Symmetry && Tail?.Contains(bone) != true &&
+        !Config.AsymmetricRegions.Contains(AnatomyGroups.GroupOf(bone));
     internal bool Supported(string name) => Live.ContainsKey(name);
     public bool CanChange(string name) => Editable && Supported(name) && !Locked.Contains(name);
     public void Changed()
@@ -154,6 +155,7 @@ public sealed partial class Sculptor : IDisposable
     public bool IsEdited(string bone)
     {
         if (_hand[bone] != null) return true;
+        if (Layer.Tail != null && Tail?.Contains(bone) == true) return true;
         if (_sliders.Count == 0 && Layer.Exclusions.Count == 0) return false;
         foreach (var s in Sliders)
         {
@@ -170,8 +172,15 @@ public sealed partial class Sculptor : IDisposable
         var v = new TransformValue(move, turn, size);
         if (!v.IsFinite) return;
         v = ConstraintService.Safe(TransformValue.Identity, v);
-        if (Config.Natural) v = ConstraintService.Limit(bone, TransformValue.Identity, v);
-        if (v == TransformValue.Read(_hand[bone])) return;
+        var old = TransformValue.Read(_hand[bone]);
+        var limit = TailLimit(bone);
+        if (Config.Natural) v = ConstraintService.Limit(bone, TransformValue.Identity, v,limit);
+        else if (limit != null) v = v with { Turn=ConstraintService.Limit(bone,TransformValue.Identity,v,limit).Turn };
+        if (BasePinned(bone)) v = v with { Move=old.Move };
+        if (limit.HasValue && !CanBend(bone)) v = v with { Turn=old.Turn,Move=old.Move };
+        if (v == old) return;
+        if (v.Turn != old.Turn || v.Turn == Vector3.Zero && v.Size != old.Size)
+            TrackTailJoint(Layer,bone,v);
         if (v == TransformValue.Identity && _hand[bone]?["Options"] == null) _hand.Remove(bone);
         else v.Write(_hand, bone);
         Changed();
@@ -181,7 +190,7 @@ public sealed partial class Sculptor : IDisposable
     {
         if (!Config.Natural || _hand[bone] == null) return false;
         var (move, turn, size) = Get(bone);
-        var (m, r, s) = ConstraintService.Range(bone);
+        var (m, r, s) = ConstraintService.Range(bone,TailLimit(bone));
         if (move.Length() >= m * .995f) return true;
         for (var i = 0; i < 3; i++)
             if (Math.Abs(turn[i]) >= r * .995f || size[i] >= s * .995f || size[i] <= 1.005f / s) return true;
@@ -191,7 +200,16 @@ public sealed partial class Sculptor : IDisposable
     {
         if (!CanChange(name)) return;
         foreach (var bone in new[] { name, Mirrors(name) ? SculptBones.MirrorOf(name) : null })
-            if (bone != null && CanChange(bone) && _hand.Remove(bone)) Changed();
+            if (bone != null && CanChange(bone) && _hand[bone] != null)
+            {
+                if (TailLimit(bone) != null && !CanBend(bone)) continue;
+                var previous = TransformValue.Read(_hand[bone]);
+                _hand.Remove(bone);
+                ForgetTailJoint(Layer,bone);
+                if (BasePinned(bone) && previous.Move != Vector3.Zero)
+                    (TransformValue.Identity with { Move=previous.Move }).Write(_hand,bone);
+                Changed();
+            }
     }
     public float SliderValue(string key) => _sliders.GetValueOrDefault(key);
     internal static EditSide SideOfName(string name)
@@ -254,11 +272,15 @@ public sealed partial class Sculptor : IDisposable
 
     public JObject Compose() => Compose(Document);
     internal JObject Compose(LayerDocument document)
-        => LayerComposer.Compose(_base, document.Layers, EvaluateLayer, Supported, Config.Natural);
+        => ComposeLayers(document,document.Layers);
 
     internal JObject EvaluateLayer(EditLayer layer)
+        => EvaluateLayer(layer, Document.TailTurnLimit, null);
+
+    private JObject EvaluateLayer(EditLayer layer, int tailLimit, TailBlend? blend)
     {
-        if (layer.Sliders.Count == 0 && layer.Exclusions.Count == 0) return layer.Hand;
+        if (layer.Sliders.Count == 0 && layer.Exclusions.Count == 0 && !layer.HasTail)
+            return layer.Hand;
         var result = (JObject)layer.Hand.DeepClone();
         var front = 1f;
         if (_restPose.TryGetValue("j_kao", out var head) && (_restPose.TryGetValue("j_f_hana", out var nose) || _restPose.TryGetValue("j_f_memoto", out nose)))
@@ -309,6 +331,7 @@ public sealed partial class Sculptor : IDisposable
                 new TransformValue(m, t, s).Write(result, bone.Name);
             }
         }
+        if (layer.HasTail) ApplyTail(layer,result,tailLimit,blend);
         return result;
     }
 }

@@ -185,15 +185,17 @@ internal readonly record struct CharacterCrop(uint ViewportId, Vector2 Uv0, Vect
             // detached joint to include a distant point with a matching name.
             var previous = waist;
             bool tail = false;
-            foreach (var name in Tail)
+            IReadOnlyList<string> tailPath = TailChain.Path(bones) is { } path ? path : Tail;
+            foreach (var name in tailPath)
             {
                 if (Visible(name) is not { } joint || Vector2.Distance(joint, previous) > length * .24f ||
                     Vector2.Distance(joint, waist) > length * .72f) break;
                 tail = true;
                 Extend(joint, joint);
-                var margin = new Vector2(length * (name == "n_sippo_e" ? .075f : .045f));
+                bool tip = name == tailPath[^1];
+                var margin = new Vector2(length * (tip ? .075f : .045f));
                 Extend(joint - margin, joint + margin);
-                if (name == "n_sippo_e")
+                if (tip)
                 {
                     // Fur can carry on past the last pivot along the final segment.
                     var end = joint + (joint - previous) * .33f;

@@ -7,7 +7,7 @@ namespace Forma;
 internal sealed record AssistantBone(string Name, Vector3 MoveMm, Vector3 TurnDeg, Vector3 ScalePct, bool Mirror);
 internal sealed record AssistantEdit(string Title, Dictionary<string, float> Sliders, List<AssistantBone> Bones,
     Guid? LayerId = null, float? Strength = null, bool Replace = false, bool Choose = false, AssistantEdit[]? Variants = null, bool Relative = false,
-    bool AdaptFace = false);
+    bool AdaptFace = false, TailRequest? Tail = null);
 
 public sealed partial class Sculptor
 {
@@ -24,11 +24,13 @@ public sealed partial class Sculptor
 
     private bool CanManage(EditLayer layer) => IsAssistantLayer(layer) && layer.HasEdits && layer.Exclusions.Count == 0 &&
         layer.Hand.Count <= 256 && layer.Hand.Properties().All(p => p.Name != "n_root" && Supported(p.Name) && p.Value["Options"] == null)
+        && layer.TailSpacing == null && (layer.Tail == null || Tail != null) &&
+        (layer.TailJoints == null || layer.TailJoints.All(n => Tail?.Contains(n) == true))
         && layer.Sliders.Keys.All(k => Sliders.Any(s => s.Key == k && Live.Keys.Any(s.Has)));
 
     private static string Content(EditLayer layer) => JsonConvert.SerializeObject(new
     {
-        layer.Name, layer.VariantGroup, layer.Sliders, layer.FaceWeightsV1,
+        layer.Name, layer.VariantGroup, layer.Sliders, layer.FaceWeightsV1, layer.Tail, layer.TailEnd, layer.TailJoints, layer.TailSpacing,
         bones = layer.Hand.Properties().Select(p => new { p.Name, value = TransformValue.Read(p.Value) })
     }, Formatting.None, ShapeCodec.Settings);
 
@@ -88,6 +90,7 @@ public sealed partial class Sculptor
     internal void DescribeAssistantLayers(JObject reply)
     {
         reply["style"] = AssistantStyle;
+        reply["tail"] = TailControls();
         reply["adaptiveFace"] = new JObject
         {
             ["meshAvailable"] = FaceWeights is { Count: > 0 },
@@ -132,6 +135,8 @@ public sealed partial class Sculptor
                 ["visible"] = layer.Visible, ["locked"] = layer.Locked, ["strength"] = layer.Strength,
                 ["managed"] = AssistantManaged(layer), ["variantGroup"] = layer.VariantGroup?.ToString("N"),
                 ["adaptiveFace"] = layer.FaceWeightsV1 != null,
+                ["tail"] = layer.Tail?.Describe(),
+                ["tailFit"] = DescribeTailFit(layer),
                 ["sliders"] = JObject.FromObject(layer.Sliders), ["bones"] = bones, ["boneCount"] = layer.Hand.Count,
                 ["partial"] = layer.Exclusions.Count != 0 || bones.Count != layer.Hand.Count
             });
@@ -142,8 +147,10 @@ public sealed partial class Sculptor
 
     // Stage every change off-document. One validated transaction creates a single undo entry.
     internal string? ApplyAssistant(AssistantEdit edit) => ApplyEdits(edit,false);
+    internal string? ValidateAssistant(AssistantEdit edit, JObject report) =>
+        ApplyEdits(edit,false,report ?? throw new ArgumentNullException(nameof(report)));
 
-    private string? ApplyEdits(AssistantEdit edit,bool local)
+    private string? ApplyEdits(AssistantEdit edit,bool local,JObject? validation = null)
     {
         string prefix=local ? Loc.T("Design") + " · " : Prefix;
         if (!Editable || InGesture || Evolving || Blending || _disposed)
@@ -151,6 +158,8 @@ public sealed partial class Sculptor
         if (_actor is not { IsLocal: true } actor || actor != Local || _preview.Base?.Actor != actor)
             return "The local character has changed.";
         if (!Valid(edit)) return "Invalid title or edit values.";
+        if (edit.Tail != null && (edit.AdaptFace || edit.Relative || edit.Choose || edit.Variants != null))
+            return "Use absolute tail controls on a new or managed layer.";
         if (edit.AdaptFace && (edit.LayerId == null || edit.Variants != null || edit.Strength != null ||
             edit.Replace || edit.Choose || edit.Relative || edit.Bones.Count + edit.Sliders.Count != 0))
             return "Face calibration requires only a managed layer ID and title.";
@@ -166,6 +175,7 @@ public sealed partial class Sculptor
             var before = Document.Snapshot();
             var candidate = LayerDocument.Parse(before);
             var baseline = Compose();
+            JObject planned;
             var grant = new List<EditLayer>();
             if (edit.Variants is { } variants)
             {
@@ -189,6 +199,7 @@ public sealed partial class Sculptor
                 }
                 grant[0].Visible = true;
                 candidate.Selected = grant[0].Id;
+                planned = outputs[0];
             }
             else
             {
@@ -239,12 +250,18 @@ public sealed partial class Sculptor
                     if (WriteEdit(edit, layer, false) is { } problem) return problem;
                     grant.Add(layer);
                 }
-                if (CheckChange(candidate, baseline, edit, out _) is { } error) return error;
+                if (CheckChange(candidate, baseline, edit, out planned) is { } error) return error;
             }
 
             candidate.Validate();
             if (candidate.Snapshot().Length > ShapeCodec.MaxChars) return "The layer document is too large.";
-            if (!_preview.Validate(true)) return "Customize+ preview ownership or profile changed.";
+            if (!_preview.Validate(true, pauseOnFailure: validation == null)) return "Customize+ preview ownership or profile changed.";
+            // Validate on the same candidate as preview, before any history, grant or IPC write.
+            if (validation != null)
+            {
+                DescribePlannedTail(validation, candidate.Current, baseline, planned, edit.Variants?[0] ?? edit);
+                return null;
+            }
             _history.Push(before, prefix + edit.Title);
             Document = candidate;
             if (!local) foreach (var layer in grant) Grant(layer);
@@ -265,10 +282,11 @@ public sealed partial class Sculptor
 
     private string? WriteEdit(AssistantEdit edit, EditLayer layer, bool updating)
     {
-        bool empty = edit.Sliders.Count + edit.Bones.Count == 0;
+        bool empty = edit.Tail == null && edit.Sliders.Count + edit.Bones.Count == 0;
         if ((empty && (!updating || edit.Strength == null || edit.Replace)) ||
             ((edit.Strength ?? layer.Strength) == 0 && !empty)) return "Invalid or empty edit.";
         if (edit.Strength is { } weight) layer.Strength = weight;
+        if (edit.Tail != null && WriteTail(layer,edit.Tail) is { } problem) return problem;
         foreach (var (key, value) in edit.Sliders)
         {
             if (!float.IsFinite(value) || Math.Abs(value) > 1 || (Math.Abs(value) < .0001f && !(updating && value == 0)) ||
@@ -286,20 +304,31 @@ public sealed partial class Sculptor
             else layer.Sliders[key] = value;
         }
         var written = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var command in edit.Bones)
+        for (int i = 0; i < edit.Bones.Count; i++)
         {
+            var command = edit.Bones[i];
             if (command == null || command.Name == "n_root" || !ShapeCodec.IsBone(command.Name) ||
                 !Live.TryGetValue(command.Name, out var bone) || !CanChange(command.Name))
-                return "A requested bone is unavailable or masked.";
-            if (!written.Add(bone.Name)) return "Duplicate or conflicting bone.";
-            var face = AnatomyGroups.IsFeature(bone.Name) || AnatomyGroups.IsHeadRoot(bone.Name) ||
-                AnatomyGroups.GroupOf(bone.Name) is "face" or "teeth" || bone.Name.StartsWith("j_f_", StringComparison.Ordinal);
-            if (!Within(command.MoveMm, face ? 5 : 20) || !Within(command.TurnDeg, 15) || !Within(command.ScalePct, 20))
-                return "A bone transform exceeds its allowed range.";
+                return $"bones[{i}].name is unavailable or masked. Read forma_controls.";
+            if (!written.Add(bone.Name)) return $"bones[{i}].name duplicates or conflicts with another bone.";
+            var limits = AssistantLimits(bone.Name);
+            if (edit.Tail?.BaseLocked == true && Tail?.Root == bone.Name) limits.MoveMm = 0;
+            string? Range(Vector3 vector, string field, float limit)
+            {
+                for (int axis = 0; axis < 3; axis++)
+                    if (!float.IsFinite(vector[axis]) || Math.Abs(vector[axis]) > limit)
+                        return limit == 0 ? $"bones[{i}].{field}[{axis}] ({bone.Name}) must be 0. This control is locked."
+                            : FormattableString.Invariant($"bones[{i}].{field}[{axis}] ({bone.Name}) must be between {-limit} and {limit}.");
+                return null;
+            }
+            if ((Range(command.MoveMm, "moveMm", limits.MoveMm) ?? Range(command.TurnDeg, "turnDeg", limits.TurnDeg)
+                ?? Range(command.ScalePct, "scalePct", limits.ScalePct)) is { } error) return error;
             var value = new TransformValue(ToLocal(bone, command.MoveMm / 1000), command.TurnDeg, Vector3.One + command.ScalePct / 100);
             if (!value.IsFinite || value == TransformValue.Identity) return "Invalid or empty bone transform.";
             value.Write(layer.Hand, bone.Name);
+            TrackTailJoint(layer,bone.Name,value);
             if (!command.Mirror) continue;
+            if (Tail?.Contains(bone.Name) == true) return "A single tail chain has no mirror target.";
             if (SculptBones.MirrorOf(bone.Name) is not { } twin || !Live.TryGetValue(twin, out var other) ||
                 !CanChange(twin) || !written.Add(twin)) return "Missing, masked or conflicting mirror target.";
             var move = SculptMath.TwinMove(value.Move, Quaternion.Identity, Stand(bone), Stand(other));
@@ -310,16 +339,39 @@ public sealed partial class Sculptor
         }
         if (layer.Hand.Count > 256 || !layer.HasEdits) return "Use strength zero to mute the entire layer.";
         return null;
-
-        static bool Within(Vector3 v, float limit) => float.IsFinite(v.LengthSquared()) &&
-            Math.Abs(v.X) <= limit && Math.Abs(v.Y) <= limit && Math.Abs(v.Z) <= limit;
     }
 
     private string? CheckChange(LayerDocument candidate, JObject baseline, AssistantEdit edit, out JObject output)
     {
-        var requested = new Dictionary<string, TransformValue>(StringComparer.Ordinal);
-        output = LayerComposer.Compose(_base, candidate.Layers, EvaluateLayer, Supported, Config.Natural,
-            (name, value) => requested[name] = value);
+        // Check the requested transforms before joint-spacing compensation.
+        // The inverse inherited scale in the IPC payload is not a user scale request.
+        var over = new Dictionary<string,string>(StringComparer.Ordinal);
+        output = ComposeLayers(candidate,candidate.Layers,(name,value,cap) =>
+        {
+            var start = TransformValue.Read(_base[name]);
+            var limited = ConstraintService.Limit(name,start,value,cap);
+            if (Same(limited,value) && Same(ConstraintService.Safe(start,value),value)) return;
+            var range = ConstraintService.Range(name,cap);
+            for (int axis = 0; axis < 3; axis++)
+            {
+                var turn = MathF.IEEERemainder(value.Turn[axis]-start.Turn[axis],360);
+                if (Math.Abs(turn) > range.Turn + .0001f)
+                {
+                    over[name] = FormattableString.Invariant($"{name} combined turnDeg[{axis}] would be {turn:0.###}°. Allowed range is ±{range.Turn}° from the profile. Reduce the turn or curl.");
+                    return;
+                }
+                if (Math.Abs(limited.Size[axis]-value.Size[axis]) > 1e-7f && start.Size[axis] != 0)
+                {
+                    var factor = value.Size[axis]/start.Size[axis];
+                    var hint = edit.Tail != null && factor < 1 ? " For an already short tail, try tail.lengthPct and tail.radiusPct at 100." : "";
+                    over[name] = FormattableString.Invariant($"{name} combined scale[{axis}] would be {factor:0.###} times the profile. Allowed range is {1/range.Size:0.###} to {range.Size:0.###}.{hint}");
+                    return;
+                }
+            }
+            over[name] = Vector3.DistanceSquared(limited.Move,value.Move) > 1e-14f
+                ? FormattableString.Invariant($"{name} combined moveMm exceeds the {range.Move*1000:0.#} mm profile limit.")
+                : $"The combined transform on {name} exceeds safe profile bounds. Reduce or refine the existing layer.";
+        });
         ShapeCodec.ValidateBones(output);
 
         // Whole-layer operations can also change controls omitted from the request.
@@ -348,16 +400,26 @@ public sealed partial class Sculptor
                 return $"Too much stacked {slider.Key}. Reduce or refine an existing layer.";
         }
         var changed = new HashSet<string>(StringComparer.Ordinal);
+        var composed = output;
         foreach (var name in baseline.Properties().Select(p => p.Name).Union(output.Properties().Select(p => p.Name)))
         {
             var previous = TransformValue.Read(baseline[name]);
             var actual = TransformValue.Read(output[name]);
-            if (Same(previous, actual)) continue;
+            bool flagsChanged = ShapeCodec.Options.Skip(2).Any(key =>
+                ((bool?)baseline[name]?[key] ?? false) != ((bool?)composed[name]?[key] ?? false));
+            if (Same(previous, actual) && !flagsChanged)
+            {
+                if (over.TryGetValue(name,out var blocked) && edit.Bones.Any(b=>b.Name==name)) return blocked;
+                continue;
+            }
             if (Locked.Contains(name)) return "The edit would change a protected control.";
-            var start = TransformValue.Read(_base[name]);
-            if (!Same(requested.GetValueOrDefault(name, start), actual) ||
-                !Same(ConstraintService.Limit(name, start, actual), actual))
-                return $"The combined edit would exceed an editor limit on {name}.";
+            if (Tail?.Contains(name) == true && (previous.Turn != actual.Turn || previous.Move != actual.Move ||
+                flagsChanged) && !CanBend(name))
+                return "A protected tail joint would inherit this change.";
+            if ((BasePinned(name) || (edit.Tail?.BaseLocked == true && Tail?.Root == name)) &&
+                Vector3.DistanceSquared(Attachment(previous),Attachment(actual)) > 1e-12f)
+                return "The tail attachment is locked.";
+            if (over.TryGetValue(name,out var issue)) return issue;
             changed.Add(name);
         }
         if (changed.Count == 0 || (edit.LayerId == null &&

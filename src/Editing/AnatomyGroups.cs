@@ -11,7 +11,7 @@ internal static class AnatomyGroups
     {
         var family = SculptBones.Info(bone)?.Family;
         if (family is null or "Unknown")
-            return "other";
+            return TailChain.Named(bone) ? "tail" : "other";
         if (bone.Contains("haguki", StringComparison.Ordinal) || family == "Tongue")
             return "teeth";
         // Some Dawntrail brows are filed under Eyes in the source bone table.

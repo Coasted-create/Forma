@@ -111,8 +111,8 @@ internal static class CharacterPictureTests
             Fails<InvalidDataException>(crop with { Uv0 = new(-.1f, 0) }) &&
             Fails<InvalidDataException>(crop with { Uv0 = default, Uv1 = Vector2.One }) &&
             Fails<InvalidDataException>(crop with { Uv0 = default, Uv1 = new(.8f, .6f) }) && shots == 0);
-        check("picture: one pre-ImGui crop, preserve aspect and downsample again above byte budget",
-            Capture(crop).Length == 180000 && shots == 1 && sizes.SequenceEqual([(768, 1536), (576, 1152)]) && Released());
+        check("picture: one pre-ImGui crop, preserve aspect and retry at native detail above byte budget",
+            Capture(crop).Length == 180000 && shots == 1 && sizes.SequenceEqual([(768, 1536), (768, 1536)]) && Released());
         byte[] dark = [40,40,40,255,20,20,20,255,0,0,0,255,255,255,255,255];
         check("picture: shadow lift preserves black, white and alpha", CharacterPicture.Expose(dark,4,1,16) &&
             dark[0] > 70 && dark[1] == dark[0] && dark[3] == 255 && dark[12] == 255 && dark[8] == 0);
@@ -131,7 +131,7 @@ internal static class CharacterPictureTests
         corrupt = false;
         oversized = 99;
         check("picture: oversized output has a bounded retry count", Fails<InvalidDataException>(crop) &&
-            shots == 5 && sizes.Count == 9 && Released());
+            shots == 5 && sizes.Count == 10 && Released());
         oversized = 0;
         cancelInEncoder = true;
         check("picture: cancellation after encode discards result, releases textures and prevents another capture",

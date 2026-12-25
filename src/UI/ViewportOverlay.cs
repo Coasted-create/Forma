@@ -30,7 +30,7 @@ public sealed partial class SculptWindow
         foreach (var b in bones.Values.Where(b => Shown(b.Name) && HighlightRegion.IsolatedMatch(_isolated, b.Name))
             .OrderByDescending(b => _selection.Contains(b.Name)).ThenBy(b => b.Name.Length))
         {
-            var bone = AtSkin(b);
+            var bone = Sculptor.Tail?.Contains(b.Name) == true ? b : AtSkin(b);
             if (!_viewport.WorldToScreen(bone.World, out var at)) continue;
             if (!_selection.Contains(bone.Name) && centre is { } mid && away is { } dir && IsFace(bone.Name))
             {
@@ -144,6 +144,14 @@ public sealed partial class SculptWindow
             foreach (var name in weights.Keys)
                 if (name != primary.Name && (!filter.Allows(name) || !HighlightRegion.IsolatedMatch(_isolated, name))) weights.Remove(name);
         }
+        // A curled tip can touch the back or the legs. Surface strokes stay on
+        // the chosen side of that boundary, even with a large brush radius.
+        if (Sculptor.Tail is { } chain && Modes.Has(Tools.Surface))
+        {
+            bool tail = chain.Contains(primary.Name);
+            foreach (var name in weights.Keys.ToArray())
+                if (chain.Contains(name) != tail) weights.Remove(name);
+        }
         return weights;
     }
     private void ApplyMove(Dictionary<string, float> weights, Vector3 delta)
@@ -155,7 +163,12 @@ public sealed partial class SculptWindow
     private void ApplyScale(Dictionary<string, float> weights, Vector3 amount)
     {
         foreach (var (bone, weight) in SmartSculptService.Unique(weights, Sculptor.Live, Sculptor.Mirrors))
-            if (Sculptor.CanChange(bone.Name)) Sculptor.ScaleAxis(bone, amount * weight, Prefs, _rootRotation);
+        {
+            if (!Sculptor.CanChange(bone.Name)) continue;
+            if (Prefs.RadialTail && amount.X == amount.Y && amount.X == amount.Z && Sculptor.Tail?.Contains(bone.Name) == true)
+                Sculptor.ThickenTail(bone.Name,amount.X*weight,Prefs.LockedAxes);
+            else Sculptor.ScaleAxis(bone, amount * weight, Prefs, _rootRotation);
+        }
     }
     private void ApplyTurn(Dictionary<string, float> weights, Vector3 axis, float angle)
     {
@@ -175,7 +188,8 @@ public sealed partial class SculptWindow
         var points = Modes.Has(Tools.Points) ? ProjectPoints(bones, radius) : [];
         var gizmo = Modes.Has(Tools.Gizmo) && _selected != null && (Prefs.FocusGroup == null || new SurfaceFilter(Prefs).Allows(_selected)) &&
             bones.TryGetValue(_selected, out var selected) &&
-            (_dragging == null || _dragKind != GrabKind.Dot) ? BuildGizmo(AtSkin(selected), s) : null;
+            (_dragging == null || _dragKind != GrabKind.Dot) ?
+                BuildGizmo(Sculptor.Tail?.Contains(selected.Name) == true ? selected : AtSkin(selected), s) : null;
         var over = ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow | ImGuiHoveredFlags.AllowWhenBlockedByActiveItem | ImGuiHoveredFlags.AllowWhenBlockedByPopup);
         var ours = _grabMin is { } min && mouse.X >= min.X && mouse.Y >= min.Y && mouse.X <= min.X + _grabSize.X && mouse.Y <= min.Y + _grabSize.Y;
         var free = (!over || ours) && !ImGui.IsWindowHovered(ImGuiHoveredFlags.RootAndChildWindows) && !ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopup)
@@ -183,7 +197,7 @@ public sealed partial class SculptWindow
         Target? target = null;
         if (_dragging != null && bones.TryGetValue(_dragging, out var grabbed))
         {
-            target = new(AtSkin(grabbed), mouse, _dragKind, _dragAxis, _dragHit);
+            target = new(Sculptor.Tail?.Contains(grabbed.Name) == true ? grabbed : AtSkin(grabbed), mouse, _dragKind, _dragAxis, _dragHit);
             if (Modes.Has(Tools.Brush) && Prefs.Brush != BrushTool.Pull && _dragKind == GrabKind.Dot && !_turning)
             {
                 var fresh = SurfaceUnderMouse(bones, mouse, s);
@@ -211,6 +225,17 @@ public sealed partial class SculptWindow
                 }
             }
             if (target == null && Modes.Has(Tools.Surface)) target = SurfaceUnderMouse(bones, mouse, s);
+        }
+        if (TailSelected && points.Count > 0 && Sculptor.Tail is { } tail)
+        {
+            Vector2? prior = null;
+            foreach (var joint in tail.Joints)
+            {
+                var match = points.Find(p => p.Bone.Name == joint.Name);
+                if (match.Bone.Name == null) { prior=null; continue; }
+                if (prior is { } p) draw.AddLine(p,match.At,Theme.U32(Theme.Accent,.72f),1.6f*s);
+                prior=match.At;
+            }
         }
         foreach (var (bone, at) in points)
         {
@@ -451,7 +476,7 @@ public sealed partial class SculptWindow
         if (Modes.Has(Tools.Brush))
         {
             BrushEngine.Stroke(Sculptor, Prefs, _stroke, motion, dt * (Held(EditorAction.Fine) ? .1f : 1f),
-                target.Hit?.Position ?? _skin.GetValueOrDefault(bone.Name, bone.Model), target.Hit?.Normal, _skin);
+                target.Hit?.Position ?? _skin.GetValueOrDefault(bone.Name, bone.Model), target.Hit?.Normal, _skin, _rootRotation);
             return;
         }
         switch (Prefs.Operation)
@@ -463,6 +488,12 @@ public sealed partial class SculptWindow
                 ApplyTurn(_stroke, ToModel(view.Away), (delta.X - delta.Y) * .009f);
                 break;
             default:
+                if (Prefs.BendTail && Sculptor.Tail?.Contains(bone.Name) == true &&
+                    (!Modes.Has(Tools.Multi) || _selection.Count <= 1))
+                {
+                    Sculptor.BendTail(bone.Name,motion,Prefs,_rootRotation);
+                    break;
+                }
                 // A lateral pull on a central torso joint widens the silhouette instead of pulling the spine sideways.
                 if (Modes.Has(Tools.Smart) && Prefs.Smart && bone.Name is "j_kosi" or "j_sebo_a" or "j_sebo_b" or "j_sebo_c")
                 {

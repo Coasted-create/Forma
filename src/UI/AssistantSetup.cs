@@ -12,7 +12,7 @@ public sealed partial class SculptWindow
     private Task<bool>? _assistantTest;
     private string? _testedSession;
 
-    private static string StarterMessage => Loc.T("Use the Forma MCP tool forma_status. Tell me which permissions are active. Wait for my request before taking a picture or changing my character.");
+    private static string StarterMessage => Loc.T("Use forma_status to check the plugin and MCP versions, schema compatibility and active permissions. Wait for my request before taking a picture or changing my character.");
 
     private void OpenAssistantSetup()
     {
@@ -133,7 +133,7 @@ public sealed partial class SculptWindow
         else if (!available)
             Wrapped(Theme.Warn, Loc.T("App not detected. Use manual setup to open the project yourself."));
         else
-            Wrapped(Theme.Muted, Loc.T("Opens a local project. Review any trust prompts in the app. No message is sent."));
+            Wrapped(Theme.Muted, Loc.F("Open a new chat here after each update to use Forma MCP {0}. Review the project trust prompt. No message is sent.", AssistantWorkspace.Version));
 
         void Begin(AssistantAction action)
         {
