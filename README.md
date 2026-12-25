@@ -1,4 +1,4 @@
-# Forma 3.6.4 · Development build
+# Forma 3.6.5 · Development build
 
 ## Adaptive facial sculpting
 
@@ -93,7 +93,7 @@ Keep the existing Dalamud path when updating a development copy. After a reload,
 
 ## Quick start · Codex, Claude Code and Claude Desktop
 
-1. Extract **Forma-3.6.4-dev.zip** in full. Enable Customize+ 2.2.1.3 and add the exact path to `Forma.dll` to Dalamud’s development plugin paths. Keep only one copy active. The assistant uses PowerShell 7 and a local app under the same Windows account.
+1. Extract **Forma-3.6.5-dev.zip** in full. Enable Customize+ 2.2.1.3 and add the exact path to `Forma.dll` to Dalamud’s development plugin paths. Keep only one copy active. The assistant uses PowerShell 7 and a local app under the same Windows account.
 2. In the normal game world, open `/forma`, choose **Start live editing** or **Restore draft**, then click **AI** on the toolbar or **Settings → AI Assistant setup**. Choose your app. Enable **Assistant · automatic previews this session** for edits. Face, full body and automatic camera access are optional. Forma checks the local connection automatically.
 3. Use the button for your app. Review any project trust and Forma MCP approval prompts yourself.
 
@@ -155,7 +155,7 @@ Keep the existing Dalamud path. Stop any preview with `/forma stop`. Back up the
 
 ## Manual installation and first steps
 
-1. Extract the entire `Forma-3.6.4-dev.zip` archive. Keep `Forma.dll` and `Forma.json` together.
+1. Extract the entire `Forma-3.6.5-dev.zip` archive. Keep `Forma.dll` and `Forma.json` together.
 2. In Dalamud's experimental settings, register the **exact path to Forma.dll** once under development plugin paths. Enable only one version. Avoid using the source directory as a search path because it also contains test builds.
 3. Log in to the normal game world with Customize+ enabled. Close other previews and the Customize+ template editor. Forma leaves any detected third-party preview untouched.
 4. Open `/forma` and select **Start live editing**. Move the window beside your character. In **Sliders**, try a small hip adjustment and hold `Alt` to compare. Switch to **Direct**, hover over the nose and drag slightly while holding `Ctrl`.

@@ -22,7 +22,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $project = $PSScriptRoot
 $target = Join-Path $project 'artifacts'
-$release = 'Forma-3.6.4-dev'
+$release = 'Forma-3.6.5-dev'
 
 function Get-FormaInputPath([string] $Item, [string] $Kind) {
     $location = Get-Item -LiteralPath $Item

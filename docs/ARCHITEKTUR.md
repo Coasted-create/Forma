@@ -101,7 +101,7 @@ In the reviewed [ProfileManager](https://github.com/Aether-Tools/CustomizePlus/b
 | Check | Expected value |
 |---|---|
 | `ffxivgame.ver` beside the executable | `2026.11.25.0000.0000` |
-| FFXIVClientStructs MVID | `cfd419eb-aaa1-42d9-9bb4-9a80b8bbe038` |
+| FFXIVClientStructs MVID | `8c73f916-1491-4df6-adff-6c61588a7cfb` |
 | CustomizePlus MVID | `03526fd5-f2de-4ab4-a110-2e53140511d3` |
 | ECommonsLite MVID in the same load context | `402f3040-f3a5-47d6-b4dd-6242e94d3194` |
 

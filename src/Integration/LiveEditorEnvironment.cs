@@ -7,7 +7,7 @@ namespace Forma;
 internal sealed class LiveEditorEnvironment(Plugin plugin, IScalingProvider scaling) : IEditorEnvironment
 {
     internal const string GameVersion = "2026.11.25.0000.0000";
-    private static readonly Guid ClientStructs = new("cfd419eb-aaa1-42d9-9bb4-9a80b8bbe038");
+    private static readonly Guid ClientStructs = new("8c73f916-1491-4df6-adff-6c61588a7cfb");
 
     public IScalingProvider Scaling { get; } = scaling;
     public string StorageRoot => plugin.DataDirectory;
